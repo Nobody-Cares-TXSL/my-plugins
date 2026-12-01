@@ -20,8 +20,14 @@ fail=0
 echo "=== Claude Code mod 测试（claude plugin test）==="
 if command -v claude >/dev/null 2>&1; then
   for test_dir in plugins/*/tests/; do
-    echo "--- $(dirname "$test_dir")"
-    if ! claude plugin test "$(dirname "$test_dir")"; then
+    plugin_dir="$(dirname "$test_dir")"
+    echo "--- $plugin_dir"
+    # 没有测试文件的插件跳过：claude plugin test 对它们返回非 0，不是失败
+    if ! compgen -G "$test_dir*.test.ts" >/dev/null && ! compgen -G "$test_dir*.test.tsx" >/dev/null; then
+      echo "  SKIP 无测试文件"
+      continue
+    fi
+    if ! claude plugin test "$plugin_dir"; then
       fail=1
     fi
   done

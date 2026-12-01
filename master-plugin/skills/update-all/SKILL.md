@@ -58,7 +58,7 @@ Claude Code 从 `$ARGUMENTS` 读取组件名，Codex 从用户消息读取。第
 
 ### 脚本
 
-所有脚本位于 `scripts/`。每次执行脚本命令时，将 `skill_dir` 设为当前加载的 `SKILL.md` 所在目录的绝对路径。Claude Code 可用 `${CLAUDE_SKILL_DIR}` 取得这个目录，Codex 用技能入口文件的实际路径。
+所有脚本位于 `scripts/`。Claude Code 的示例自动使用 `${CLAUDE_SKILL_DIR}`。在 Codex 中执行每条示例前，把 `/实际路径/update-all` 替换为当前加载的 `SKILL.md` 所在目录的绝对路径。
 - `snapshot.sh` — 版本快照
 - `update-plugins.sh` — Claude Code 插件
 - `update-agent-reach.sh` — agent-reach CLI + skill
@@ -85,25 +85,25 @@ Claude Code 从 `$ARGUMENTS` 读取组件名，Codex 从用户消息读取。第
 
 ```bash
 export http_proxy=http://127.0.0.1:7890 https_proxy=http://127.0.0.1:7890
-bash "$skill_dir/scripts/snapshot.sh" before
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/snapshot.sh" before
 ```
 
 #### Claude Code 插件
 
 ```bash
-bash "$skill_dir/scripts/update-plugins.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-plugins.sh"
 ```
 
 #### opencode CLI
 
 ```bash
-bash "$skill_dir/scripts/update-opencode.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-opencode.sh"
 ```
 
 #### omp
 
 ```bash
-bash "$skill_dir/scripts/update-omp.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-omp.sh"
 ```
 
 > omp 由 bun 全局安装（`@oh-my-pi/pi-coding-agent`），走自带 `omp update`；`--check` 只查不装。脚本已把 `~/.bun/bin` 补进 PATH。
@@ -111,7 +111,7 @@ bash "$skill_dir/scripts/update-omp.sh"
 #### pi
 
 ```bash
-bash "$skill_dir/scripts/update-pi.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-pi.sh"
 ```
 
 > `pi update` 默认只更新 pi 自身；`--all` 会连带更新已装扩展。本技能只做 self 更新，避免计划外改动扩展。
@@ -119,7 +119,7 @@ bash "$skill_dir/scripts/update-pi.sh"
 #### npm 全局包
 
 ```bash
-bash "$skill_dir/scripts/update-npm.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-npm.sh"
 ```
 
 > 脚本先跑 `npm outdated -g`（~14s），无更新则跳过 `npm update -g`。后者会重算整棵依赖树，实测**空跑 5 分钟、有更新时 11 分钟**（本次实测 `changed 1172 packages in 11m`）——这是全流程最大的单点耗时，别改回去。
@@ -128,7 +128,7 @@ bash "$skill_dir/scripts/update-npm.sh"
 #### pipx 包
 
 ```bash
-bash "$skill_dir/scripts/update-pipx.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-pipx.sh"
 ```
 
 #### uv tool 包
@@ -143,7 +143,7 @@ uv tool upgrade --all
 #### agent-reach
 
 ```bash
-bash "$skill_dir/scripts/update-agent-reach.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-agent-reach.sh"
 ```
 
 > **注意 `pipx upgrade` 不是 no-op**：实测即使已是最新也要 7.6 秒（每次都重新解析 spec 并重拉 GitHub zip）。全量流程中 `pipx upgrade-all`（步骤 7）已覆盖同一包，此处可跳过 pipx 部分，只跑 `agent-reach update --sync-only`；单组件模式下才需要 `pipx upgrade`。
@@ -153,7 +153,7 @@ bash "$skill_dir/scripts/update-agent-reach.sh"
 #### notebooklm
 
 ```bash
-bash "$skill_dir/scripts/update-notebooklm.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-notebooklm.sh"
 ```
 
 > 同上，`pipx upgrade notebooklm-py` 不是 no-op（实测已最新也要 1.7-9.6 秒）。全量流程中可跳过 pipx 部分，只跑 `notebooklm skill install`。
@@ -161,7 +161,7 @@ bash "$skill_dir/scripts/update-notebooklm.sh"
 #### npx skills 管理的技能
 
 ```bash
-bash "$skill_dir/scripts/update-agent-skills.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-agent-skills.sh"
 ```
 
 > 管理 `~/.agents/skills` 下由 `npx skills` 安装的技能（清单见 `~/.agents/.skill-lock.json`），来源包括 `mattpocock/skills`、`affaan-m/ECC`、`github/awesome-copilot` 等。
@@ -173,7 +173,7 @@ bash "$skill_dir/scripts/update-agent-skills.sh"
 #### OpenDesign
 
 ```bash
-bash "$skill_dir/scripts/update-opendesign.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-opendesign.sh"
 ```
 
 > 维护的是本机生产实例，不是开发源码。脚本内建安全闸门：工作区不干净 / 无上游 / `git pull --ff-only` 失败 / 构建失败都会停下报告，**不** stash/reset/clean/强制合并。
@@ -184,13 +184,13 @@ bash "$skill_dir/scripts/update-opendesign.sh"
 #### 散装二进制检查
 
 ```bash
-bash "$skill_dir/scripts/check-hard-updates.sh"
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/check-hard-updates.sh"
 ```
 
 列出候选后，对每个查上游最新版，用 AskUserQuestion 让用户勾选要更新的，再逐个下载：
 
 ```bash
-bash "$skill_dir/scripts/check-hard-updates.sh" --download <url>
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/check-hard-updates.sh" --download <url>
 ```
 
 > **不自动安装**——下载到 `~/下载` 后由用户手动执行安装命令（多数需 sudo）。
@@ -199,7 +199,7 @@ bash "$skill_dir/scripts/check-hard-updates.sh" --download <url>
 #### 版本快照（更新后）
 
 ```bash
-bash "$skill_dir/scripts/snapshot.sh" after
+bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/snapshot.sh" after
 ```
 
 **对比两次快照**，输出变更摘要（使用 `⬆️` 标记升级、`✅` 标记无变化、`⚠️` 标记跨大版本升级）。
@@ -248,7 +248,7 @@ bash "$skill_dir/scripts/snapshot.sh" after
 
 ## 单组件流程（传组件名）
 
-只执行参数解析表中该组件对应的脚本，命令写法同上（`bash "$skill_dir/scripts/<脚本>"`）。
+只执行参数解析表中该组件对应的脚本，命令写法同上（`bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/<脚本>"`）。
 
 - **不做**版本快照（`snapshot.sh before/after`）、**不做**变更摘要对比
 - **不做** Obsidian 文档更新

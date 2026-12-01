@@ -1,0 +1,8 @@
+{
+  "name": "prompt-band",
+  "version": "1.0.0",
+  "description": "在 Claude Code 输入框上方以 Powerline 显示草稿优化和子代理派发",
+  "author": {
+    "name": "Nobody-Cares-TXSL"
+  }
+}

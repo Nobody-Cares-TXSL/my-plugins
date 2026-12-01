@@ -1,23 +1,23 @@
 # statusline 斜杠命令显示文本映射
 # 格式：命令名<TAB>显示文本
-#   命令名   = 源码里 command.register({name}) 的值，或my-plugins 的技能目录名
+#   命令名   = 源码里 command.register({name}) 的值，或 master-plugin 的技能目录名
 #   显示文本 = 状态栏里显示的内容（含参数提示与中文说明）
 #
 # 本文件同时决定【显示文本】和【显示顺序】：行序即状态栏里的顺序。
 # 分节标记决定命令归到状态栏哪一行：
 #   # --- mods ---    外部 mod 的命令 -> statusline 第 2 行前半
-#   # --- ownmods --- my-plugins 的 Mod 的命令 -> statusline 第 2 行后半，与前半用 " | " 分隔
-#   # --- plugin ---  my-plugins 的技能     -> statusline 第 3 行
+#   # --- ownmods --- 仓库内 Mod 的命令 -> statusline 第 2 行后半，与前半用 " | " 分隔
+#   # --- plugin ---  master-plugin 的技能 -> statusline 第 3 行
 # 本文件即白名单：未出现在这里的命令不显示。
+# Mod 速查默认留空，优化和派发通过 Powerline 操作。
+# 留空不等于禁用：在对应分组补一行即可恢复显示。
 #
 # 注意：源码里的 description 是写给模型读的英文长句，不适合放状态栏，
 #       显示文本需人工润色成简短中文。
 
 # --- mods ---
-md	/md <路径>:md 阅读器
 
 # --- ownmods ---
-prompts	/prompts [关键词]:提示词库
 
 # --- plugin ---
 explain	/master-plugin:explain 解释选中代码

@@ -8,7 +8,9 @@
 plugins/
 ├── prompts/hooks/
 ├── html-link/hooks/
+├── prompt-band/hooks/
 ├── prompt-optimize/hooks/
+├── sidebar-clear/hooks/
 └── development-flow/hooks/
     ├── hooks.json
     ├── development-flow.js
@@ -24,10 +26,21 @@ plugins/
 |---|---|---|---|
 | `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render{component=Pane}` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
 | `html-link.js` | `ui.render{component=AssistantMessage}` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接 |
-| `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 按推理档位重构当前草稿，只回填、不发送 |
-| `development-flow.js` | `ui.render{component=AbovePrompt}`、`agent.spawn`、`tool.call`、`turn.complete`、`session.end` | 按钮仅 Terminal、Desktop 的主对话 | 直接派发当前草稿给内置子代理，交回结果并审查实际改动 |
+| `prompt-band.js` | `ui.render{component=AbovePrompt、AbovePromptList}` | Terminal | 将草稿优化和子代理派发合并到 Powerline |
+| `sidebar-clear.js` | `ui.open` | 支持插件面板的界面 | 为默认背景的插件侧栏补上透明背景 |
+| `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 按推理档位重构当前草稿，只回填、不发送；装了 `prompt-band` 时改用 Powerline 控件 |
+| `development-flow.js` | `ui.render{component=AbovePrompt}`、`agent.spawn`、`tool.call`、`turn.complete`、`session.end` | 按钮仅 Terminal、Desktop 的主对话 | 直接派发当前草稿给内置子代理，交回结果并审查实际改动；装了 `prompt-band` 时改用 Powerline 控件 |
 
 这里的运行范围是各模块当前代码中的实际判断，不代表所有 Claude Code surface 都支持相同的界面能力。
+
+从仓库根目录试用两个界面 Mod：
+
+```bash
+claude --plugin-dir ./plugins
+```
+
+- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔，为草稿优化的各档位、还原、探索和实现分别着色。输入区可用宽度达到 48 列时，仅安装 `prompt-optimize` 或 `development-flow` 也会显示对应的一组 Powerline 按钮。两个都安装时合并两组。更窄时各 Mod 使用自己的控件。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
+- `sidebar-clear` 改编自 [上游 sidebar-clear](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/sidebar-clear)，保留 MIT 许可。显式背景、设置面板和变更面板继续使用原背景。已装 `prompts` 时，打开 `/prompts` 可以查看效果。半透明程度由终端自身的不透明度设置决定。
 
 ## 3. prompts：本地提示词库
 
@@ -185,13 +198,15 @@ claude --plugin-dir ./plugins/prompts
 
 ### 当前自动化测试覆盖
 
-目前有三个自动化测试文件，共 **26 项测试**：
+主要自动化测试：
 
-- `tests/prompt-optimize.test.ts`（15 项）：三档按钮、当前会话模型、effort 与超时配置、跨档位比较、手动还原、输出约束、编辑冲突保护、取消与失败状态，以及不自动发送。
-- `tests/html-link.test.ts`（3 项）：同名不同路径分别展示与同一文件重复锚点去重、重复渲染复用缓存与会话结束后清理缓存、文件状态缓存容量上限淘汰最久未使用记录。
-- `tests/development-flow.test.ts`（8 项）：探索派发草稿并注入说明、默认工具集派发 Explore 且只带最近一条回复、无可用搜索工具时不派发、普通原生派发不加插件说明、空草稿与说明缺失时的拒绝、实现派发给 general-purpose、启动确认后关闭重复派发并强制探索只读与按代理 ID 回交、不改写宿主规划提醒。未运行真实子代理模型。
+- `plugins/prompt-optimize/tests/prompt-optimize.test.ts`：三档按钮、当前会话模型、effort 与超时配置、跨档位比较、手动还原、输出约束、编辑冲突保护、取消与失败状态、不自动发送，以及 Powerline 样式下的档位按钮。
+- `plugins/html-link/tests/html-link.test.ts`：同名不同路径分别展示与同一文件重复锚点去重、重复渲染复用缓存与会话结束后清理缓存、文件状态缓存容量上限淘汰最久未使用记录。
+- `plugins/development-flow/tests/development-flow.test.ts`：探索派发草稿并注入说明、默认工具集派发 Explore 且只带最近一条回复、无可用搜索工具时不派发、普通原生派发不加插件说明、空草稿与说明缺失时的拒绝、实现派发给 general-purpose、启动确认后关闭重复派发并强制探索只读与按代理 ID 回交、不改写宿主规划提醒。未运行真实子代理模型。
+- `plugins/prompt-band/tests/prompt-band.test.ts`：传递已接入的内容，仅在宽度足够且 Powerline 已包含对应控件时隐藏该 Mod 的独立行。
+- `plugins/sidebar-clear/tests/sidebar-clear.test.ts`：默认背景补透明、显式背景与设置面板保持原样。
 
-**prompts 目前没有对应的自动化测试文件。** html-link 的自动化测试也不覆盖真实浏览器启动、点击后的桌面行为或与 mdview 的跨插件顺序；这些仍需手动验收。`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
+**prompts 目前没有对应的自动化测试文件。** `html-link` 的真实浏览器启动、点击后的桌面表现与 `mdview` 的跨插件顺序，以及 `prompt-band` 和 `sidebar-clear` 的实际视觉效果仍需手动验收；`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
 
 ### 手动验收清单
 
@@ -199,6 +214,8 @@ claude --plugin-dir ./plugins/prompts
 - **prompt-optimize**：检查三个档位、跨档位比较、还原、编辑冲突保护、失败保留原稿，以及 Enter 不触发优化。
 - **html-link**：检查裸路径、行内代码、Markdown 链接目标、代码围栏排除、文件不存在、点击打开，以及与 mdview 的混合消息场景。
 - **development-flow**：在默认工具集下先获得一条主对话回复，再填草稿点「探索」，确认原生任务收到回复和草稿、能执行搜索且草稿保留；再在普通模式用一个小改动验证「实现（可写）」及主对话 diff 审查。中断无改动的实现任务时，只应显示提示。
+- **prompt-band**：终端宽度 ≥48 列时两组按钮合并为一条 Powerline，窄于 48 列时各自退回普通按钮；优化中、还原按钮的出现与消失跟随实际状态。
+- **sidebar-clear**：打开 `/prompts` 面板，确认背景沿用终端；设置面板和变更面板保持原背景。
 
 ## 8. 维护约定
 

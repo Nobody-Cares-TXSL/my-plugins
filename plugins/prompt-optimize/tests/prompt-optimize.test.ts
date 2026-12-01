@@ -49,6 +49,51 @@ test('三档优化按钮始终可见，未点击不调用模型', async ($, on) 
   await ui.unmount()
 })
 
+test('Powerline 保留分段，并通过通知反馈优化和草稿变动', {
+  plugins: [{
+    name: 'prompt-band',
+    register(on) {
+      on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+        const previous = await next(e)
+        return $.ui.resolve(e).Box({ children: previous ? [previous] : [] })
+      })
+    },
+  }],
+}, async ($, on) => {
+  const draft = draftStubs(on, '先解释现有页面的数据加载流程，并指出相关入口。')
+  const optimized = '从页面入口追踪数据加载流程，列出请求触发点、状态更新和相关源码位置。'
+  const toasts: string[] = []
+  on('ui.toast', (_$, e) => { toasts.push(e.text); return { value: undefined } })
+  on('prompt.change', (_$, e) => ({ text: e.text }))
+  on('session.model', sessionModel)
+  on('model.complete', (_$, e) => {
+    expect(e.effort).toBe('medium')
+    return answerWith(rewrite(optimized))
+  })
+  const ui = await $.ui.mount({ plugin: 'prompt-band', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const drawing = JSON.stringify(await ui.drawn())
+  expect(drawing).toContain('"backgroundColor":"#a6e3a1"')
+  expect(drawing).toContain('"backgroundColor":"#f9e2af"')
+  expect(drawing).toContain('"backgroundColor":"#f38ba8"')
+  expect(drawing).toContain('"color":"#11111b"')
+  expect(drawing).toContain('\ue0b6')
+  expect((await ui.find({ key: 'powerline-strip' }))?.text.endsWith('\ue0b4')).toBe(true)
+  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-medium' })
+  expect(draft.text).toBe(optimized)
+  expect(toasts).toContain('medium优化中…（最多 14 秒）')
+  expect(JSON.stringify(await ui.drawn())).toContain('"backgroundColor":"#acb8ec"')
+  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-restore-draft' })
+  expect(draft.text).toBe('先解释现有页面的数据加载流程，并指出相关入口。')
+  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-medium' })
+  const text = optimized + ' 补充测试范围。'
+  draft.change(text)
+  await $.prompt.change({ text, cursor: text.length, origin: { kind: 'engine' } })
+  expect(toasts).toContain('草稿已更新 · 可再次优化')
+  expect(await ui.find({ key: 'powerline-restore-draft' })).toBeUndefined()
+  expect((await ui.find({ key: 'powerline-strip' }))?.text.endsWith('\ue0b4')).toBe(true)
+  await ui.unmount()
+})
+
 test('任务重构只回填优化结果，不附加原文且不会发送', async ($, on) => {
   const original = '我感觉项目架构有问题，先看看并给我一些改进的建议，不要修改代码'
   const draft = draftStubs(on, original)

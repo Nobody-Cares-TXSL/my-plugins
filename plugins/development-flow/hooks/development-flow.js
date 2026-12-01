@@ -1,9 +1,10 @@
 import { changedPaths, snapshot } from './review-snapshot.js'
 
 const ACTIONS = {
-  Explore: { key: 'flow-explore', label: '探索', note: 'explore.md' },
-  'general-purpose': { key: 'flow-implement', label: '实现（可写）', note: 'general-purpose.md' },
+  Explore: { key: 'flow-explore', label: '探索', note: 'explore.md', bandColor: '#acaeec' },
+  'general-purpose': { key: 'flow-implement', label: '实现（可写）', note: 'general-purpose.md', bandColor: '#ecacd7' },
 }
+const BAND_TEXT = { color: '#11111b', bold: true }
 const EXPLORE_TOOLS = new Set(['Read', 'Glob', 'Grep', 'SubagentHandback'])
 const EXPLORE_DENIAL = '探索只允许读取、约定的只读搜索和原生报告回交。'
 const SEARCH_COMMAND = /^(?:find \. -name \.git -prune -o -type f -name '[^'\r\n\0]+' -print|grep -rInF --exclude-dir=\.git -- '[^'\r\n\0]+' \.)(?![\s\S])/
@@ -144,17 +145,61 @@ async function handoff($, run, report, reason) {
 }
 
 export function register(on) {
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt', plugin: ['development-flow', 'prompt-band'] }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     if (e.props.hasSurvey || e.props.isWorking || e.props.view.agentId) return next(e)
+    const band = e.plugin === 'prompt-band'
+    if (band && (e.surface !== 'terminal' || e.props.bodyColumns < 48)) return next(e)
     const previous = await next(e)
-    const { Box, Button } = $.ui.resolve(e)
-    const buttons = Object.entries(ACTIONS).map(([type, { key, label }]) => Button({
-      key,
-      label: active?.type === type ? `${label}中…` : label,
-      dimColor: !!active,
-      onPress: () => launch($, type),
-    }))
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const buttons = Object.entries(ACTIONS).map(([type, { key, label, bandColor }]) => {
+      const exploring = type === 'Explore'
+      const busy = active?.type === type
+      return Button({
+        key: band ? 'powerline-' + key : key,
+        label: busy ? `${label}中…` : label,
+        dimColor: !band && !!active,
+        onPress: () => launch($, type),
+        ...(band ? {
+          plain: true,
+          children: [Text({
+            ...BAND_TEXT,
+            backgroundColor: bandColor,
+            children: [(exploring ? ' \uea6d 探索' : ' \ueb6d 实现') + (busy ? '… ' : ' ')],
+          })],
+        } : {}),
+      })
+    })
+    if (band) {
+      const color = ACTIONS.Explore.bandColor
+      const implementColor = ACTIONS['general-purpose'].bandColor
+      const actions = Box({
+        key: 'powerline-development-flow',
+        flexDirection: 'row',
+        children: [
+          buttons[0],
+          Text({ color, backgroundColor: implementColor, children: ['\ue0b0'] }),
+          buttons[1],
+        ],
+      })
+      const joining = previous?.props?.key === 'powerline-strip'
+      const first = joining ? { ...previous, children: previous.children.slice(0, -1) } : previous
+      return Box({
+        key: 'powerline-strip',
+        flexDirection: 'row',
+        flexWrap: 'nowrap',
+        children: [
+          ...(first ? [first] : []),
+          Text({
+            color: joining ? previous.children.at(-1).props.color : color,
+            backgroundColor: joining ? color : undefined,
+            children: [joining ? '\ue0b0' : '\ue0b6'],
+          }),
+          actions,
+          Text({ color: implementColor, children: ['\ue0b4'] }),
+        ],
+      })
+    }
     return Box({ flexDirection: 'column', children: [
       ...(previous ? [previous] : []),
       Box({ flexDirection: 'row', justifyContent: 'flex-end', columnGap: 2, children: buttons }),

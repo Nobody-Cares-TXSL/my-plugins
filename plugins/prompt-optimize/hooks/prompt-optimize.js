@@ -7,10 +7,12 @@ const SKIP = 'IMPROVE_SKIP'
 const REWRITE_PREFIX = 'REWRITE\n'
 
 const PRESETS = {
-  low: { effort: 'low', timeoutMs: 8500, label: 'low优化草稿' },
-  medium: { effort: 'medium', timeoutMs: 14000, label: 'medium优化草稿' },
-  high: { effort: 'high', timeoutMs: 22000, label: 'high优化草稿' },
+  low: { effort: 'low', timeoutMs: 8500, label: 'low优化草稿', compact: '低', bandColor: '#a6e3a1' },
+  medium: { effort: 'medium', timeoutMs: 14000, label: 'medium优化草稿', compact: '中', bandColor: '#f9e2af' },
+  high: { effort: 'high', timeoutMs: 22000, label: 'high优化草稿', compact: '高', bandColor: '#f38ba8' },
 }
+const BAND_TEXT = { color: '#11111b', bold: true }
+const BAND_RESTORE_COLOR = '#acb8ec'
 
 const SYSTEM = [
   '你是任务意图重构器。把口语化、含糊或可能有认知偏差的用户草稿，重写为下游 Agent 能推进的任务，而不是单纯润色或列问题。',
@@ -64,14 +66,13 @@ function describeFailure(reply, timeoutMs) {
   return '本次优化未完成；当前草稿未变'
 }
 
-async function optimizeDraft($, effort) {
+async function optimizeDraft($, effort, band) {
   if (optimizing) return
   const preset = PRESETS[effort]
   if (!preset) return
 
   optimizing = true
   activeEffort = effort
-  setStatus($, effort + '优化中…（最多 ' + (preset.timeoutMs / 1000) + ' 秒）')
   try {
     const draft = await $.prompt.read()
     const visibleDraft = draft.text
@@ -85,6 +86,7 @@ async function optimizeDraft($, effort) {
       return setStatus($, '草稿需在 6～6000 字符之间；当前内容未修改', true)
     }
 
+    setStatus($, effort + '优化中…（最多 ' + (preset.timeoutMs / 1000) + ' 秒）', band)
     const reply = await $.model.complete({
       model: await $.session.model(),
       system: SYSTEM,
@@ -157,18 +159,71 @@ async function restoreDraft($) {
 
 export function register(on) {
   // 无 prompt.submit hook：Enter 仍直接发送，不触发模型。
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt', plugin: ['prompt-optimize', 'prompt-band'] }, async ($, e, next) => {
     if (e.surface !== 'terminal' && e.surface !== 'desktop') return next(e)
     if (e.props.hasSurvey || e.props.isWorking) return next(e)
+    const band = e.plugin === 'prompt-band'
+    if (band && (e.surface !== 'terminal' || e.props.bodyColumns < 48)) return next(e)
     const previous = await next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const button = (effort) => {
-      const preset = PRESETS[effort]
+    const buttons = Object.entries(PRESETS).map(([effort, preset]) => {
+      const active = optimizing && activeEffort === effort
       return Button({
-        key: 'optimize-' + effort,
-        label: optimizing && activeEffort === effort ? effort + '优化中…' : preset.label,
-        onPress: () => optimizeDraft($, effort),
-        ...(optimizing ? { dimColor: true } : {}),
+        key: (band ? 'powerline-optimize-' : 'optimize-') + effort,
+        label: active ? effort + '优化中…' : preset.label,
+        onPress: () => optimizeDraft($, effort, band),
+        ...(optimizing && !band ? { dimColor: true } : {}),
+        ...(band ? {
+          plain: true,
+          children: [Text({
+            ...BAND_TEXT,
+            backgroundColor: preset.bandColor,
+            children: [' ' + preset.compact + (active ? '…' : '') + ' '],
+          })],
+        } : {}),
+      })
+    })
+    if (lastApplied) buttons.push(Button({
+      key: band ? 'powerline-restore-draft' : 'restore-draft',
+      label: '还原上次优化',
+      onPress: () => restoreDraft($),
+      ...(band ? {
+        plain: true,
+        children: [Text({ ...BAND_TEXT, backgroundColor: BAND_RESTORE_COLOR, children: [' 还原 '] })],
+      } : {}),
+    }))
+    if (band) {
+      const colors = Object.values(PRESETS).map(preset => preset.bandColor)
+      if (lastApplied) colors.push(BAND_RESTORE_COLOR)
+      const color = colors[0]
+      const actions = Box({
+        key: 'powerline-prompt-optimize',
+        flexDirection: 'row',
+        children: [
+          Text({ ...BAND_TEXT, backgroundColor: color, children: [' \uea86 优化'] }),
+          buttons[0],
+          ...buttons.slice(1).flatMap((button, index) => [
+            Text({ color: colors[index], backgroundColor: colors[index + 1], children: ['\ue0b0'] }),
+            button,
+          ]),
+        ],
+      })
+      const joining = previous?.props?.key === 'powerline-strip'
+      const first = joining ? { ...previous, children: previous.children.slice(0, -1) } : previous
+      return Box({
+        key: 'powerline-strip',
+        flexDirection: 'row',
+        flexWrap: 'nowrap',
+        children: [
+          ...(first ? [first] : []),
+          Text({
+            color: joining ? previous.children.at(-1).props.color : color,
+            backgroundColor: joining ? color : undefined,
+            children: [joining ? '\ue0b0' : '\ue0b6'],
+          }),
+          actions,
+          Text({ color: colors.at(-1), children: ['\ue0b4'] }),
+        ],
       })
     }
     return Box({
@@ -180,12 +235,7 @@ export function register(on) {
           flexDirection: 'row',
           columnGap: 2,
           children: [
-            button('low'),
-            button('medium'),
-            button('high'),
-            ...(lastApplied ? [
-              Button({ key: 'restore-draft', label: '还原上次优化', onPress: () => restoreDraft($) }),
-            ] : []),
+            ...buttons,
             Text({ dimColor: true, children: [status] }),
           ],
         }),
@@ -195,14 +245,14 @@ export function register(on) {
   on('prompt.edit', async ($, e, next) => {
     if (lastApplied) {
       lastApplied = null
-      setStatus($, '草稿已编辑 · 可再次优化')
+      setStatus($, '草稿已编辑 · 可再次优化', true)
     }
     return next(e)
   })
   on('prompt.change', async ($, e, next) => {
     if (lastApplied && e.text !== lastApplied.optimized) {
       lastApplied = null
-      setStatus($, '草稿已更新 · 可再次优化')
+      setStatus($, '草稿已更新 · 可再次优化', true)
     }
     return next(e)
   })

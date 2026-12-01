@@ -2,7 +2,7 @@
 # sync-statusline.sh — 自动同步 ~/.claude/statusline.zsh 的斜杠命令速查行
 #
 # 原理：
-#   命令名   扫描已启用插件的实际安装副本，读取 Mod 注册命令和 my-plugins 的技能
+#   命令名   扫描已启用插件的实际安装副本，读取 Mod 注册命令和 master-plugin 的技能
 #   显示文本  人工维护（scripts/labels.txt 的「命令名<TAB>显示文本」映射表）
 #   显示顺序  也由 labels.txt 的行序决定
 #
@@ -25,11 +25,11 @@ done
 
 # ---------- 1. 扫描命令名 ----------
 
-detected=$(python3 - "$SETTINGS" "$CACHE" "$INSTALLED" <<'PYEOF'
+detected=$(python3 - "$SETTINGS" "$CACHE" "$INSTALLED" "$SCRIPT_DIR/../.." <<'PYEOF'
 import json, re, sys
 from pathlib import Path
 
-settings_path, cache_path, installed_path = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+settings_path, cache_path, installed_path, local_skills = map(Path, sys.argv[1:])
 enabled = json.loads(settings_path.read_text(encoding="utf-8")).get("enabledPlugins", {})
 
 # hooks.json 的 modules 通常只指向一个统一入口（register.js），真正的 mod 在它的 import 里。
@@ -61,7 +61,7 @@ for pid, is_enabled in enabled.items():
         root = next(iter(sorted((cache_path / market / name).glob("*/"))), None)
     if root is None or not root.is_dir():
         continue
-    if market == "my-plugins":
+    if name == "master-plugin":
         skill_names.update(skill.parent.name for skill in (root / "skills").glob("*/SKILL.md"))
     hj = root / "hooks" / "hooks.json"
     if not hj.is_file():
@@ -86,6 +86,8 @@ for pid, is_enabled in enabled.items():
                 mod_names.add(nm.group(1))
         for rel in IMPORT_RE.findall(text):
             queue.append((src.parent / rel).resolve())
+if not skill_names:
+    skill_names.update(skill.parent.name for skill in local_skills.glob("*/SKILL.md"))
 for name in sorted(mod_names):
     print(f"mod\t{name}")
 for name in sorted(skill_names):
@@ -100,8 +102,8 @@ plugin_cmds=$(awk -F '\t' '$1 == "skill" { print $2 }' <<<"$detected")
 # labels.txt 用 "# --- mods ---" / "# --- ownmods ---" / "# --- plugin ---" 标记分节，
 # 节内行序即状态栏里的顺序。
 #   mods    外部 mod 的命令   -> 第 2 行前半
-#   ownmods my-plugins 的 Mod 命令 -> 第 2 行后半，与前半之间用 " | " 分隔
-#   plugin  my-plugins 的技能      -> 第 3 行
+#   ownmods 仓库内 Mod 的命令     -> 第 2 行后半，与前半之间用 " | " 分隔
+#   plugin  master-plugin 的技能 -> 第 3 行
 
 build_line() {
     local detected="$1" section="$2"
@@ -143,7 +145,11 @@ for marker in "$BEGIN_MODS" "$END_MODS" "$BEGIN_PLUGIN" "$END_PLUGIN"; do
 done
 
 echo "第 2 行: $line2"
-echo "第 3 行: $line3"
+if [[ -n "$plugin_cmds" ]]; then
+    echo "第 3 行: $line3"
+else
+    echo "第 3 行: 未找到技能，保留原内容"
+fi
 
 if (( DRY_RUN )); then
     echo "（--dry-run：未写入）"
@@ -151,10 +157,10 @@ if (( DRY_RUN )); then
 fi
 
 tmp=$(mktemp)
-awk -v bm="$BEGIN_MODS" -v em="$END_MODS" -v bp="$BEGIN_PLUGIN" -v ep="$END_PLUGIN" -v l2="$line2" -v l3="$line3" '
+awk -v bm="$BEGIN_MODS" -v em="$END_MODS" -v bp="$BEGIN_PLUGIN" -v ep="$END_PLUGIN" -v l2="$line2" -v l3="$line3" -v skills="$plugin_cmds" '
     $0 == bm { print; print "local line2=\"" l2 "\""; skip=1; next }
     $0 == em { skip=0 }
-    $0 == bp { print; print "local line3=\"" l3 "\""; skip=1; next }
+    $0 == bp && skills != "" { print; print "local line3=\"" l3 "\""; skip=1; next }
     $0 == ep { skip=0 }
     !skip { print }
 ' "$STATUSLINE" > "$tmp"

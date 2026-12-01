@@ -1,0 +1,10 @@
+{
+  "name": "sidebar-clear",
+  "version": "1.0.0",
+  "description": "让未指定背景的插件侧栏沿用终端背景",
+  "author": {
+    "name": "Linxuan",
+    "url": "https://github.com/linxuan-sys"
+  },
+  "license": "MIT"
+}

@@ -29,6 +29,16 @@
       "name": "development-flow",
       "description": "用当前草稿启动 Claude Code 原生子代理并交回报告",
       "source": "./plugins/development-flow"
+    },
+    {
+      "name": "prompt-band",
+      "description": "在 Claude Code 输入框上方以 Powerline 显示草稿优化和子代理派发",
+      "source": "./plugins/prompt-band"
+    },
+    {
+      "name": "sidebar-clear",
+      "description": "让未指定背景的插件侧栏沿用终端背景",
+      "source": "./plugins/sidebar-clear"
     }
   ]
 }

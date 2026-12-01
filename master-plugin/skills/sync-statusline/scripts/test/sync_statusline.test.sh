@@ -116,21 +116,44 @@ EOF
   fi
 }
 
+skill_fixture_script() {
+  local scripts="$1/skills/sync-statusline/scripts"
+  mkdir -p "$scripts" "$1/skills/explain"
+  cp "$SCRIPT" "$scripts/sync-statusline.sh"
+  touch "$1/skills/explain/SKILL.md" "$1/skills/sync-statusline/SKILL.md"
+  printf '# --- plugin ---\nexplain\t/master-plugin:explain\nwrite-docx\t/master-plugin:write-docx\nsync-statusline\t/master-plugin:sync-statusline\n' > "$scripts/labels.txt"
+  printf '%s\n' "$scripts/sync-statusline.sh"
+}
+
 test_installed_skills() {
   local fixture="$TMP_ROOT/h4"
-  local pack="$fixture/.claude/plugins/cache/my-plugins/master-plugin/2.0.40"
+  local pack="$fixture/.claude/plugins/cache/local-market/master-plugin/3.0.0"
   make_fixture "$fixture"
   mkdir -p "$pack/skills/explain" "$pack/skills/write-docx"
   touch "$pack/skills/explain/SKILL.md" "$pack/skills/write-docx/SKILL.md"
-  printf '{"enabledPlugins":{"master-plugin@my-plugins":true}}\n' > "$fixture/.claude/settings.json"
-  printf '{"plugins":{"master-plugin@my-plugins":[{"installPath":"%s"}]}}\n' \
+  printf '{"enabledPlugins":{"master-plugin@local-market":true}}\n' > "$fixture/.claude/settings.json"
+  printf '{"plugins":{"master-plugin@local-market":[{"installPath":"%s"}]}}\n' \
     "$pack" > "$fixture/.claude/plugins/installed_plugins.json"
   local out
-  out=$(HOME="$fixture" bash "$SCRIPT" --dry-run 2>&1)
-  if [[ "$out" == *"/master-plugin:explain"* && "$out" == *"/master-plugin:write-docx"* ]]; then
-    ok "显示通用技能包里的命令"
+  out=$(HOME="$fixture" bash "$(skill_fixture_script "$fixture")" --dry-run 2>&1)
+  if [[ "$out" == *"/master-plugin:explain"* && "$out" == *"/master-plugin:write-docx"* &&
+        "$out" != *"/master-plugin:sync-statusline"* ]]; then
+    ok "显示其他市场实际安装的通用技能"
   else
-    bad "显示通用技能包里的命令" "$out"
+    bad "显示其他市场实际安装的通用技能" "$out"
+  fi
+}
+
+test_local_skills() {
+  local fixture="$TMP_ROOT/h5"
+  make_fixture "$fixture"
+  printf '{"enabledPlugins":{"master-plugin@my-plugins":false}}\n' > "$fixture/.claude/settings.json"
+  local out
+  out=$(HOME="$fixture" bash "$(skill_fixture_script "$fixture")" 2>&1)
+  if grep -q 'local line3=".*\/master-plugin:explain' "$fixture/.claude/statusline.zsh"; then
+    ok "本地加载回退到当前技能包"
+  else
+    bad "本地加载回退到当前技能包" "$out"
   fi
 }
 
@@ -139,6 +162,7 @@ test_picks_installed_version
 test_falls_back_to_cache
 test_follows_imports
 test_installed_skills
+test_local_skills
 
 echo ""
 echo "$pass passed, $fail failed"

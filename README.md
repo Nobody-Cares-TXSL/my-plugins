@@ -39,8 +39,10 @@ Claude Code 中用 `/master-plugin:push` 调用示例技能，Codex 中用 `$pus
 | --- | --- |
 | `development-flow` | 从当前草稿派发原生子代理，回交报告并审查实际变更 |
 | `html-link` | 将消息里的本地 HTML 路径显示为可点击链接 |
+| `prompt-band` | 在终端输入框上方用 `cc-band-pro` 的 Powerline 样式显示已安装的草稿优化或子代理派发控件，也可合并两组 |
 | `prompt-optimize` | 按推理档位改写当前草稿，回填输入框 |
 | `prompts` | 用 `/prompts [关键词]` 浏览、搜索和填入本地提示词 |
+| `sidebar-clear` | 让未指定背景的插件侧栏沿用终端背景和透明度 |
 
 Claude Code Mod 的配置、行为和测试见 [Mod 说明](plugins/README.md)。
 
@@ -65,8 +67,10 @@ Claude Code Mod 的配置、行为和测试见 [Mod 说明](plugins/README.md)�
 │   ├── README.md
 │   ├── development-flow/
 │   ├── html-link/
+│   ├── prompt-band/
 │   ├── prompt-optimize/
-│   └── prompts/
+│   ├── prompts/
+│   └── sidebar-clear/
 └── tests/run-all.sh                    # 仓库测试入口
 ```
 

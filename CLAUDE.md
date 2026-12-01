@@ -37,7 +37,7 @@ codex plugin add master-plugin@my-plugins
 
 ## 开发约定
 
-- 发布已有插件的改动前，只把受影响插件的 `version` 补丁版本号加一（如 `1.0.1` → `1.0.2`）。双端插件同步更新两份清单；新插件从 `1.0.0` 开始。
+- 发布前按改动更新受影响插件的 `version`。常规修复升补丁版，包拆分等不兼容变更可升主版本。双端插件同步更新两份清单；新插件从 `1.0.0` 开始。
 - 通用技能放在 `master-plugin/skills/<name>/SKILL.md`。Claude Code Mods 放在 `plugins/<name>/`，入口在各自的 `hooks/hooks.json`。
 - SKILL.md frontmatter 遵循 [Agent Skills 规范](https://agentskills.io/specification)：`name` 必填，只允许 `[a-z0-9-]` 且必须与目录名一致；`description` 必填；`allowed-tools` 用空格分隔字符串（不是 YAML 数组）；`compatibility` 声明环境依赖。`argument-hint` 是 Claude 专有扩展，Codex 会忽略，保留无妨
 - Mod 测试放在所属插件的 `tests/*.test.ts`，用 `claude plugin test ./plugins/<name>` 执行。技能的 Node/Shell 测试留在 `skills/<name>/scripts/test/`。仓库根的 `tests/run-all.sh` 统一执行。

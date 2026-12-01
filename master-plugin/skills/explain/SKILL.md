@@ -56,8 +56,8 @@ description: 解释用户选中的代码，产出 HTML 图解页面：全文引�
 
 ## 渲染页面
 
-1. 先判断 CLI 可用性：在 answer-me-with-html 插件的 cache 目录下找最新版本的 `answer-me-with-html/scripts/am.mjs`（路径形如 `~/.claude/plugins/cache/answer-me-with-html/<版本>/answer-me-with-html/scripts/am.mjs`）。可用则走页面；不可用（无 Node 20+、无该插件、或 Codex 环境）则按上面的结构输出结构化 Markdown 文本，并在开头说明「未生成页面，原因是 X」。
-2. **草稿先落文件再渲染**：把完整草稿写入 `$TMPDIR` 下的 `.md`，再 `am render <文件>`。长草稿不要用 heredoc 传——会被截断并报 `fenced block is not closed`。
+1. 先判断 CLI 可用性。在 `~/.claude/plugins/cache/*/answer-me-with-html/*/answer-me-with-html/scripts/am.mjs` 中查找脚本。匹配多个时，取脚本往上三级的版本目录名，按语义版本排序后选最高版本。例如 `0.10.0` 高于 `0.9.0`。若 Node 版本低于 20、未找到脚本或在 Codex 环境，按上面的结构输出 Markdown，并在开头说明「未生成页面，原因是 X」。
+2. **草稿先落文件再渲染**：把完整草稿写入 `$TMPDIR` 下的 `.md`，再用 `node "<选出的 am.mjs 路径>" render "<草稿路径>"` 渲染。长草稿不要用 heredoc 传——会被截断并报 `fenced block is not closed`。
 3. 渲染报错时按 `L<行号>` 修草稿文件后重跑；已有页面用 `--replace <旧页面路径>`。
 4. 页面语言与用户提问语言一致；中文用 `lang: zh`。
 5. 结构复杂（≥3 个板块）时用 `template: doc`；短小主题用默认 sheet。
