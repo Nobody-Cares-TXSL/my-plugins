@@ -1,11 +1,11 @@
 # 散装二进制（apt/npm/pipx 管不到的）
 
 > 从 `SKILL.md` 渐进披露出来，仅在处理散装二进制更新时按需阅读。
-> 脚本路径中的 `${CLAUDE_SKILL_DIR}` 指 update-all 技能目录。
+> 脚本路径中的 `skill_dir` 是当前加载的 update-all 技能目录的绝对路径。
 
 这些软件只能手动换二进制（如 fd、lazygit、yazi、starship、rtk、anki、px0）。流程：
 
-1. **发现**：`bash ${CLAUDE_SKILL_DIR}/scripts/check-hard-updates.sh`（只读，列出候选 + 当前版本 + 属主 + 更新方式 + **上游/查新版**）
+1. **发现**：`bash "$skill_dir/scripts/check-hard-updates.sh"`（只读，列出候选 + 当前版本 + 属主 + 更新方式 + **上游/查新版**）
 2. **查最新版**：按「上游/查新版」列执行，**并行查**——串行 8 个请求约 9 秒，并行约 3 秒：
    - `owner/repo` → `gh release view --repo <owner/repo> --json tagName -q .tagName`
    - `self: <cmd>` → 直接跑该命令（如 `uv self update --dry-run`、`magpie update check`、`rustup check`），**不要**用 `gh release` 查
@@ -17,7 +17,7 @@
    > 表里显示 `-` 的，先 `gh search repos <name>` 定位仓库，**不要猜仓库名**（猜错会得到空结果，白跑一轮）。
    > 用 `gh` 而非 `curl api.github.com`：匿名 API 会 403 限流（实测 `API rate limit exceeded`）。
 3. **让用户选**：用 AskUserQuestion 列出可更新项，用户勾选
-4. **下载**：`bash ${CLAUDE_SKILL_DIR}/scripts/check-hard-updates.sh --download <url> <目标路径>`（下载到 `~/下载`，**不安装**；目标路径用于按属主生成准确的安装命令）
+4. **下载**：`bash "$skill_dir/scripts/check-hard-updates.sh" --download <url> <目标路径>`（下载到 `~/下载`，**不安装**；目标路径用于按属主生成准确的安装命令）
 5. **用户手动安装**：脚本给出安装命令，由用户执行（目录不可写时自动带 sudo）
 
 > 更新方式有五类，**按脚本输出的「更新方式」列照做，不要按路径猜**：

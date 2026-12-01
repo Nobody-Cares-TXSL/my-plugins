@@ -1,30 +1,22 @@
 # hooks — Claude Code Mods
 
-这里维护 `master-plugin` 中 Claude Code Mod 的入口、模块职责、运行边界和验证方法。本文以当前实现为准；Mod API 的通用规则见 [Claude Code Mods 速查](../../DOC/cc_mods.md)。
+这里记录各 Claude Code Mod 的入口、职责、运行范围和验证方法。
 
 ## 1. 目录与加载关系
 
 ```text
-hooks/
-├── hooks.json          # Claude Code Mod 入口声明
-├── register.js         # 统一注册入口
-├── prompts.js          # 本地 Prompt Library
-├── html-link.js        # HTML 文件路径链接
-├── prompt-optimize.js  # 输入框草稿优化
-├── development-flow.js # 草稿直接派发与子代理报告回交
-├── review-snapshot.js  # Git 前后快照与审查路径
-├── subagent-notes/     # 手动维护 Explore、General-purpose 和最终计划说明
-└── README.md           # 本文
+plugins/
+├── prompts/hooks/
+├── html-link/hooks/
+├── prompt-optimize/hooks/
+└── development-flow/hooks/
+    ├── hooks.json
+    ├── development-flow.js
+    ├── review-snapshot.js
+    └── subagent-notes/
 ```
 
-`hooks.json` 的 `modules` 指向 `register.js`。该入口再 import 各模块，并依次调用它们的 `register(on, options)`：
-
-1. `prompts`
-2. `html-link`
-3. `prompt-optimize`
-4. `development-flow`
-
-新增或移除 Mod 时，修改 `register.js`，并同步更新本文的模块索引、事件和测试说明；通常不需要修改 `hooks.json`。
+每个 Mod 的 `hooks/hooks.json` 通过 `modules` 指向自己的入口文件，入口导出 `register`。
 
 ## 2. 模块索引
 
@@ -151,11 +143,11 @@ hooks/
 
 ### 与 mdview 的依赖
 
-`html-link` 必须位于 `mdview` 的外层，也就是插件加载顺序中 **master-plugin 应先于 mdview**。
+`html-link` 必须位于 `mdview` 的外层，也就是插件加载顺序中 **html-link 应先于 mdview**。
 
 原因：本模块需要先执行自己的 hook，再通过 `await next(e)` 获取内层渲染结果并追加链接。如果 `mdview` 位于外层，并在处理含 `.md` 的消息时直接替换整棵树且不调用 `next`，本模块就没有机会执行。
 
-不要在文档中固定记录插件的序号；`enabledPlugins` 的实际顺序可能变化。应检查当前启用配置，确保 master-plugin 排在 mdview 前面。
+检查当前启用配置，确保 `html-link` 排在 `mdview` 前面。
 
 **手动验收**：让助手在同一条回复中同时输出一个存在的 `.md` 路径和一个存在的 `.html` 路径，确认 mdview 的 Markdown 展示正常，且下方仍出现 HTML 链接。单独含 HTML 路径的消息不足以覆盖这个顺序冲突场景。
 
@@ -163,8 +155,8 @@ hooks/
 
 在主对话的输入框写好任务后，可以直接点上方右侧按钮，无需 Enter，也不会改写或清空草稿。
 
-- **探索**：直接启动内置 `Explore`，附上 [探索补充说明](subagent-notes/explore.md)。优先使用 `Read`、`Glob`、`Grep`；缺少 `Glob` 或 `Grep` 时，用宿主已有的 `Bash` 执行约定格式的只读 `find` 或 `grep`，无需额外启动参数。插件仍拒绝其他 Shell 命令，保留原生 `SubagentHandback` 回交。宿主禁用了所需的读取或搜索工具时，提示并停止派发。完成后发起主对话汇总。
-- **实现（可写）**：直接启动内置 `general-purpose`，将草稿和 [实现补充说明](subagent-notes/general-purpose.md) 送给该代理。点击委派草稿明确写出的实现范围，仍服从宿主权限；Plan Mode 下拒绝启动实现。完成时比较 Git 状态和内容指纹，再让主对话只审查变化路径，包括已暂存、未暂存和未跟踪文件。审查不自动修复，由主对话遵循任务指令，未额外限制主对话工具。
+- **探索**：直接启动内置 `Explore`，附上 [探索补充说明](development-flow/hooks/subagent-notes/explore.md)。优先使用 `Read`、`Glob`、`Grep`；缺少 `Glob` 或 `Grep` 时，用宿主已有的 `Bash` 执行约定格式的只读 `find` 或 `grep`，无需额外启动参数。插件仍拒绝其他 Shell 命令，保留原生 `SubagentHandback` 回交。宿主禁用了所需的读取或搜索工具时，提示并停止派发。完成后发起主对话汇总。
+- **实现（可写）**：直接启动内置 `general-purpose`，将草稿和 [实现补充说明](development-flow/hooks/subagent-notes/general-purpose.md) 送给该代理。点击委派草稿明确写出的实现范围，仍服从宿主权限；Plan Mode 下拒绝启动实现。完成时比较 Git 状态和内容指纹，再让主对话只审查变化路径，包括已暂存、未暂存和未跟踪文件。审查不自动修复，由主对话遵循任务指令，未额外限制主对话工具。
 
 补充说明随插件分发，每次点击读取插件所加载版本的文件正文。两个按钮均传递当前文本草稿、角色说明和主对话最近一条可见回复；没有回复时只传前两项。回复仅作参考，不扩大草稿授权。不传更早的消息、工具调用及结果、图片或附件。普通原生代理派发不受按钮的说明影响；不指定模型，沿用 `CLAUDE_CODE_SUBAGENT_MODEL` 等宿主配置。一次只允许一个按钮派发的任务运行。操作会使用对应的模型额度，汇总或审查还会占一轮主对话。任务本身可在原生任务视图查看。
 
@@ -182,13 +174,13 @@ Git 快照以当前工作树为准。不在 Git 仓库、快照失败、HEAD 或
 
 ```bash
 # 运行插件内自动化测试
-claude plugin test ./master-plugin
+claude plugin test ./plugins/development-flow
 
 # 检查插件清单、Mod 注册事件和 API 调用
-claude plugin validate ./master-plugin
+claude plugin validate ./plugins/prompts --strict
 
 # 使用本地工作副本启动 Claude Code，便于实际交互验收
-claude --plugin-dir ./master-plugin
+claude --plugin-dir ./plugins/prompts
 ```
 
 ### 当前自动化测试覆盖
@@ -196,9 +188,8 @@ claude --plugin-dir ./master-plugin
 目前有三个自动化测试文件，共 **26 项测试**：
 
 - `tests/prompt-optimize.test.ts`（15 项）：三档按钮、当前会话模型、effort 与超时配置、跨档位比较、手动还原、输出约束、编辑冲突保护、取消与失败状态，以及不自动发送。
-- `tests/html-link.test.ts`（3 项）：同名不同路径分别展示、同一文件的重复锚点去重、重复渲染复用缓存、`session.end` 清理缓存，以及超过 1024 条时淘汰最久未使用的文件状态记录。
-
-- `tests/development-flow.test.ts`（8 项）：草稿、角色说明和最近回复、模型不覆盖、默认工具集派发与只读搜索限制、启动失败、报告回交、会话切换恢复、Git 审查范围、空报告处理，以及不改写宿主规划提醒。未运行真实子代理模型。
+- `tests/html-link.test.ts`（3 项）：同名不同路径分别展示与同一文件重复锚点去重、重复渲染复用缓存与会话结束后清理缓存、文件状态缓存容量上限淘汰最久未使用记录。
+- `tests/development-flow.test.ts`（8 项）：探索派发草稿并注入说明、默认工具集派发 Explore 且只带最近一条回复、无可用搜索工具时不派发、普通原生派发不加插件说明、空草稿与说明缺失时的拒绝、实现派发给 general-purpose、启动确认后关闭重复派发并强制探索只读与按代理 ID 回交、不改写宿主规划提醒。未运行真实子代理模型。
 
 **prompts 目前没有对应的自动化测试文件。** html-link 的自动化测试也不覆盖真实浏览器启动、点击后的桌面行为或与 mdview 的跨插件顺序；这些仍需手动验收。`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
 
@@ -207,14 +198,13 @@ claude --plugin-dir ./master-plugin
 - **prompts**：检查目录扫描、跳过规则、嵌套导航、跨目录全文搜索、四种填入操作、刷新和非 Terminal/Desktop 的文本降级。
 - **prompt-optimize**：检查三个档位、跨档位比较、还原、编辑冲突保护、失败保留原稿，以及 Enter 不触发优化。
 - **html-link**：检查裸路径、行内代码、Markdown 链接目标、代码围栏排除、文件不存在、点击打开，以及与 mdview 的混合消息场景。
-
 - **development-flow**：在默认工具集下先获得一条主对话回复，再填草稿点「探索」，确认原生任务收到回复和草稿、能执行搜索且草稿保留；再在普通模式用一个小改动验证「实现（可写）」及主对话 diff 审查。中断无改动的实现任务时，只应显示提示。
 
 ## 8. 维护约定
 
 新增或调整 Mod 时，同步检查以下内容：
 
-1. `register.js` 是否正确 import 并调用模块。
+1. `hooks/hooks.json` 是否指向导出 `register` 的入口文件。
 2. 本文的模块索引、事件、surface 和行为说明是否与代码一致。
 3. 是否引入新的模块间或跨插件执行顺序依赖。
 4. 是否需要增加自动化测试；无法自动化的部分应列入手动验收清单。

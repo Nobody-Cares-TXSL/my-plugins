@@ -1,6 +1,6 @@
 ---
 name: sync-statusline
-description: 同步 ~/.claude/statusline.zsh 的斜杠命令速查行。装/卸 mod、增删本插件技能后，状态栏第 2、3 行的命令列表会过期，用此技能重新生成。触发词：同步状态栏、statusline 命令、状态栏命令过期。
+description: 同步 ~/.claude/statusline.zsh 的斜杠命令速查行。启用或停用 Mod、安装或卸载 my-plugins 的技能后，状态栏第 2、3 行的命令列表会过期，用此技能重新生成。触发词：同步状态栏、statusline 命令、状态栏命令过期。
 argument-hint: [无参数]
 allowed-tools: Bash Read Edit
 ---
@@ -14,10 +14,10 @@ allowed-tools: Bash Read Edit
 | 行 | 内容 | 本技能是否管 |
 | --- | --- | --- |
 | 1 | 模型 \| 上下文 \| 目录 | ❌（引擎的 stdin JSON） |
-| 2 | 外部 mod 的斜杠命令 ｜ 本插件 mod 的斜杠命令 | ✅ `# >>> sync-statusline: mods >>>` 标记之间 |
-| 3 | 本插件技能的斜杠命令 | ✅ `# >>> sync-statusline: plugin >>>` 标记之间 |
+| 2 | 外部 mod 的斜杠命令 ｜ my-plugins 的 Mod 的斜杠命令 | ✅ `# >>> sync-statusline: mods >>>` 标记之间 |
+| 3 | my-plugins 的技能的斜杠命令 | ✅ `# >>> sync-statusline: plugin >>>` 标记之间 |
 
-第 2 行内部用 ` | ` 分成两半：左边是外部 mod，右边是本插件自己的 mod。
+第 2 行内部用 ` | ` 分成两半：左边是外部 mod，右边是my-plugins 的 Mod。
 
 ## 核心设计：分工
 
@@ -33,7 +33,7 @@ allowed-tools: Bash Read Edit
 ## 命令名怎么扫
 
 - **mod**（第 2 行）：读 `~/.claude/settings.json` 的 `enabledPlugins`（值为 `true` 才算启用），再按 `~/.claude/plugins/installed_plugins.json` 的 `installPath` 定位**实际加载的那份**插件目录（缓存下同一插件并存多个版本，按字符串排序会取到旧版），凡 `hooks/hooks.json` 含 `modules` 键的才是 mod，然后从 module 源码正则提取 `command.register({ name: '...' })` 的 name，并递归跟进其相对 `import`（入口通常只 import 各 mod）。
-- **本插件技能**（第 3 行）：扫 `skills/*/` 目录名。
+- **my-plugins 的技能**（第 3 行）：从实际启用的 my-plugins 安装目录查找 `skills/*/SKILL.md`。
 
 ## labels.txt 格式
 
@@ -46,22 +46,24 @@ md	/md <路径>:md 阅读器
 prompts	/prompts [关键词]:提示词库
 
 # --- plugin ---
-explain	/explain:解释选中代码
+explain	/master-plugin:explain 解释选中代码
 ```
 
 - 每行：`命令名<TAB>显示文本`（**制表符分隔，不是空格**）
 - 分节标记决定命令归到哪一行：
   - `# --- mods ---` → 第 2 行前半（外部 mod）
-  - `# --- ownmods ---` → 第 2 行后半（本插件 mod），与前半用 ` | ` 分隔
-  - `# --- plugin ---` → 第 3 行（本插件技能）
+  - `# --- ownmods ---` → 第 2 行后半（my-plugins 的 Mod），与前半用 ` | ` 分隔
+  - `# --- plugin ---` → 第 3 行（my-plugins 的技能）
 - 行序 = 状态栏里的顺序
 - `#` 开头为注释
 
 ## 执行
 
+在当前 shell 命令中设置 `skill_dir` 为本 `SKILL.md` 所在目录的绝对路径。Claude Code 可从 `${CLAUDE_SKILL_DIR}` 取得该目录，Codex 使用技能入口文件的实际路径。
+
 ```bash
-bash ${CLAUDE_SKILL_DIR}/scripts/sync-statusline.sh --dry-run   # 先看结果，不写入
-bash ${CLAUDE_SKILL_DIR}/scripts/sync-statusline.sh             # 写入
+bash "$skill_dir/scripts/sync-statusline.sh" --dry-run   # 先看结果，不写入
+bash "$skill_dir/scripts/sync-statusline.sh"             # 写入
 ```
 
 脚本幂等：重复运行结果一致。写入前检查四个哨兵注释都在，缺任何一个就报错退出（不会静默改错位置）。

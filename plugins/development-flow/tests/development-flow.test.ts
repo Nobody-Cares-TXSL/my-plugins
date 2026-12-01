@@ -15,7 +15,7 @@ const BAND = {
 
 function mount($: Engine, on: On) {
   on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: ['base'] }))
-  return $.ui.mount({ plugin: 'master-plugin', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  return $.ui.mount({ plugin: 'development-flow', surface: 'terminal', component: 'AbovePrompt', props: BAND })
 }
 
 const history: SessionMessage[] = [
@@ -177,7 +177,7 @@ test('原生启动确认后关闭重复派发，强制探索只读，并按代�
   let notifyLaunch: (() => void) | undefined
   const proceed = async (e: unknown) => e
   const $ = {
-    plugin: { name: 'master-plugin', root: '/plugin' },
+    plugin: { name: 'development-flow', root: '/plugin' },
     prompt: {
       read: async () => ({ text: '修复 lib/check.js 空输入校验' }),
       submit: async ({ text }: { text: string }) => { followups.push(text); return { text } },
@@ -206,11 +206,11 @@ test('原生启动确认后关闭重复派发，强制探索只读，并按代�
           await held
         }
         const next = Object.assign(() => ({ model: 'test', agentId: `agent-${++starts}` }), {
-          origin: { plugin: 'master-plugin' },
+          origin: { plugin: 'development-flow' },
         })
         return hooks.get('agent.spawn')!($, event, next)
       },
-      list: async () => starts ? [{ id: `agent-${starts}`, status: processStatus, spawnedBy: 'master-plugin' }] : [],
+      list: async () => starts ? [{ id: `agent-${starts}`, status: processStatus, spawnedBy: 'development-flow' }] : [],
     },
     ui: {
       invalidate() {}, toast(text: string) { toasts.push(text) }, log() {},

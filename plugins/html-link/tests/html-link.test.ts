@@ -9,7 +9,7 @@ function mountMessage($: any, on: any, text: string, requestId = 'assistant-1') 
     return Text({ children: ['base message'] })
   })
   return $.ui.mount({
-    plugin: 'master-plugin',
+    plugin: 'html-link',
     surface: 'terminal',
     component: 'AssistantMessage',
     requestId,

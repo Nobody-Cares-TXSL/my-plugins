@@ -116,10 +116,29 @@ EOF
   fi
 }
 
+test_installed_skills() {
+  local fixture="$TMP_ROOT/h4"
+  local pack="$fixture/.claude/plugins/cache/my-plugins/master-plugin/2.0.40"
+  make_fixture "$fixture"
+  mkdir -p "$pack/skills/explain" "$pack/skills/write-docx"
+  touch "$pack/skills/explain/SKILL.md" "$pack/skills/write-docx/SKILL.md"
+  printf '{"enabledPlugins":{"master-plugin@my-plugins":true}}\n' > "$fixture/.claude/settings.json"
+  printf '{"plugins":{"master-plugin@my-plugins":[{"installPath":"%s"}]}}\n' \
+    "$pack" > "$fixture/.claude/plugins/installed_plugins.json"
+  local out
+  out=$(HOME="$fixture" bash "$SCRIPT" --dry-run 2>&1)
+  if [[ "$out" == *"/master-plugin:explain"* && "$out" == *"/master-plugin:write-docx"* ]]; then
+    ok "显示通用技能包里的命令"
+  else
+    bad "显示通用技能包里的命令" "$out"
+  fi
+}
+
 echo "--- sync-statusline 测试 ---"
 test_picks_installed_version
 test_falls_back_to_cache
 test_follows_imports
+test_installed_skills
 
 echo ""
 echo "$pass passed, $fail failed"

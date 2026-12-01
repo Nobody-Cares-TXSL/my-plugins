@@ -4,16 +4,8 @@
     "name": "Nobody-Cares-TXSL"
   },
   "displayName": "Master Plugin",
-  "version": "2.0.39",
-  "description": "个人工具集：Prompt 库、代码解释、规范提交、智能阅读、Word 文档生成、自动答题、会话复盘、状态栏同步、一键更新工具链与插件发布",
-  "userConfig": {
-    "promptsDirectory": {
-      "type": "string",
-      "title": "Prompt 库目录",
-      "description": "存放 Markdown 提示词的绝对路径，也支持 ~/。支持子文件夹浏览和全文搜索。",
-      "default": "~/.claude/prompts"
-    }
-  },
+  "version": "3.0.0",
+  "description": "通用技能：智能阅读、代码解释、Git 提交、Word 文档、会话复盘、状态栏同步和工具链维护",
   "keywords": [
     "commands",
     "skills",

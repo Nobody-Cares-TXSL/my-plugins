@@ -1,13 +1,13 @@
 # statusline 斜杠命令显示文本映射
 # 格式：命令名<TAB>显示文本
-#   命令名   = 源码里 command.register({name}) 的值，或本插件技能目录名
+#   命令名   = 源码里 command.register({name}) 的值，或my-plugins 的技能目录名
 #   显示文本 = 状态栏里显示的内容（含参数提示与中文说明）
 #
 # 本文件同时决定【显示文本】和【显示顺序】：行序即状态栏里的顺序。
 # 分节标记决定命令归到状态栏哪一行：
 #   # --- mods ---    外部 mod 的命令 -> statusline 第 2 行前半
-#   # --- ownmods --- 本插件 mod 的命令 -> statusline 第 2 行后半，与前半用 " | " 分隔
-#   # --- plugin ---  本插件技能     -> statusline 第 3 行
+#   # --- ownmods --- my-plugins 的 Mod 的命令 -> statusline 第 2 行后半，与前半用 " | " 分隔
+#   # --- plugin ---  my-plugins 的技能     -> statusline 第 3 行
 # 本文件即白名单：未出现在这里的命令不显示。
 #
 # 注意：源码里的 description 是写给模型读的英文长句，不适合放状态栏，
@@ -20,8 +20,8 @@ md	/md <路径>:md 阅读器
 prompts	/prompts [关键词]:提示词库
 
 # --- plugin ---
-explain	/explain:解释选中代码
-deep-read	/deep-read:智能阅读
-write-docx	/write-docx:Word 文档
-distill-session	/distill-session:复盘会话
-sync-statusline	/sync-statusline:同步状态栏命令
+explain	/master-plugin:explain 解释选中代码
+deep-read	/master-plugin:deep-read 智能阅读
+write-docx	/master-plugin:write-docx Word 文档
+distill-session	/master-plugin:distill-session 复盘会话
+sync-statusline	/master-plugin:sync-statusline 同步状态栏命令

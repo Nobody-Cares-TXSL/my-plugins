@@ -1,0 +1,8 @@
+{
+  "name": "html-link",
+  "version": "1.0.0",
+  "description": "在 Claude Code 消息中打开本地 HTML 链接",
+  "author": {
+    "name": "Nobody-Cares-TXSL"
+  }
+}

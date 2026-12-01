@@ -1,70 +1,73 @@
 # My Plugins
 
-个人插件集合(兼容Claude 和 Codex)。
-
-## 仓库结构
-
-```
-.
-├── .claude-plugin/marketplace.json   # Claude Code 市场清单（owner + 插件列表）
-├── .agents/plugins/marketplace.json  # Codex 市场清单（repo 市场）
-├── LICENSE                            # MIT 许可证
-└── master-plugin/                     # 唯一的子插件
-    ├── .claude-plugin/plugin.json    # 插件清单
-    ├── .claude-plugin/icon.png       # 插件图标（1024x1024）
-    ├── .codex-plugin/plugin.json     # Codex 插件清单
-    ├── tests/                          # 测试
-    │   ├── run-all.sh                  #   一次跑全部（mod + Node + Shell）
-    │   ├── html-link.test.ts           #   html-link mod 测试
-    │   ├── prompt-optimize.test.ts     #   prompt-optimize mod 测试
-    │   └── development-flow.test.ts    #   子代理派发和结果回交测试
-    ├── hooks/                          # Claude Code Mod
-    │   ├── hooks.json                 #   Mod 入口声明（只指向 register.js）
-    │   ├── register.js                #   启动入口：import 各 mod 并调用
-    │   ├── prompts.js                 #   Prompt Library 面板
-    │   ├── html-link.js               #   会话里的 .html 路径可点，点击开浏览器
-    │   ├── prompt-optimize.js         #   输入框上方三档优化草稿按钮，回填不发送
-    │   ├── development-flow.js       #   原生子代理按钮和报告回交
-    │   ├── review-snapshot.js        #   Git 前后快照与审查路径
-    │   ├── subagent-notes/            #   手动维护的角色说明
-    │   └── README.md                  #   mod 说明
-    └── skills/                         # 目录型 skills
-        ├── explain/SKILL.md            #   代码解释（Claude Code CLI / Codex）
-        ├── push/SKILL.md               #   约定式提交 + 推送（Claude Code CLI / Codex）
-        ├── deep-read/SKILL.md          #   智能阅读助手
-        ├── update-all/SKILL.md         #   工具链一键更新
-        │   └── scripts/*.sh            #     各组件更新脚本
-        ├── write-docx/SKILL.md         #   docx.js 中文 Word 生成最佳实践
-        │   └── references/              #     字体/行距/表格/图片/公式/封面等专题
-        ├── update-my-plugins/SKILL.md  #   优化技能 → 同步文档 → 提交推送 → 更新本地
-        ├── distill-session/SKILL.md    #   复盘会话摩擦 → 归类 → 七维度定位 → 生成优化清单
-        │   └── references/              #     清单输出示例与取舍原则
-        └── sync-statusline/SKILL.md    #   同步状态栏的斜杠命令速查行
-            └── scripts/                 #     扫描脚本 + 中文说明映射表
-```
+Claude Code 和 Codex 共用一份 `master-plugin` 技能包。Claude Code 的界面 Mods 可以按需独立安装。
 
 ## 安装
 
+Claude Code 安装通用技能包
+
+```bash
+claude plugin marketplace add Nobody-Cares-TXSL/my-plugins
+claude plugin install master-plugin@my-plugins
 ```
-/plugin marketplace add Nobody-Cares-TXSL/my-plugins
-/plugin install master-plugin
+
+Codex 安装同一套通用技能
+
+```bash
+codex plugin marketplace add Nobody-Cares-TXSL/my-plugins
+codex plugin add master-plugin@my-plugins
 ```
 
-## 包含的插件
+Claude Code 中用 `/master-plugin:push` 调用示例技能，Codex 中用 `$push`。要单装某个 Mod，例如提示词库，执行 `claude plugin install prompts@my-plugins`。本地开发时，市场来源可以填写仓库的绝对路径。
 
-### master-plugin
+## 通用 Skills
 
-个人工具集，包含：
+| 技能 | 用途 |
+| --- | --- |
+| `deep-read` | 智能阅读与长文压缩 |
+| `distill-session` | 复盘工具与插件摩擦，逐条确认修复 |
+| `explain` | 解释代码。有渲染工具时生成 HTML 图解，也可输出 Markdown |
+| `push` | 拟定约定式提交，分别确认提交和推送 |
+| `sync-statusline` | 同步 Claude Code 状态栏中已启用插件的命令速查 |
+| `update-all` | 更新本地开发工具链和 Claude Code 插件，支持按组件执行 |
+| `update-my-plugins` | 维护、发布和刷新本市场里的指定技能或 Mod |
+| `write-docx` | 使用 docx.js 生成中文 Word 文档 |
 
-| 组件 | 类型 | 说明 |
-|------|------|------|
-| `prompts` | Claude Code mod | `/prompts [关键词]` 浏览文件夹、搜索提示词、预览 frontmatter，并将全文填入输入框，手动发送 |
-| `development-flow` | Claude Code mod | 「探索」「实现」直接把当前文本草稿交给内置子代理；实现后按实际 Git 变化审查，不依赖原生 Plan Mode |
-| `explain` | skill | 解释选中的代码，产出 HTML 图解页面：全文引用代码、功能总览、流程/语法/引用三段说明，并核实库函数与相关文件出处；无渲染 CLI 时退化为结构化文本 |
-| `push` | skill | 按约定式提交规范创建提交并推送，兼容 Claude Code CLI 和 Codex |
-| `deep-read` | skill | 智能阅读助手，压缩文本的同时辅助理解 |
-| `update-all` | skill | 一键更新所有 Claude Code 插件、npm/pipx/uv tool 包、agent-reach、notebooklm、npx skills 管理的 agent skills、opencode、omp、pi、OpenDesign 并同步 Obsidian 文档；开发工具链（npm/pnpm/corepack）锁定大版本；散装二进制按 `~/.cargo/.crates.toml` 区分 crates.io 与本地 `--path` 来源，避免降级；传组件名可只更新单个组件 |
-| `write-docx` | skill | docx.js 生成中文 Word 文档的最佳实践，含字体、行距、表格、图片、公式、页眉页脚等格式指南与踩坑速查 |
-| `update-my-plugins` | skill | 优化 my-plugins 中的技能，同步仓库文档，推送更新到 GitHub，然后更新本地插件，兼容 Claude Code CLI 和 Codex |
-| `distill-session` | skill | 复盘当前会话中调用插件的摩擦，归类为插件/模型/环境问题，生成插件优化清单并逐条确认修复，兼容 Claude Code CLI 和 Codex |
-| `sync-statusline` | skill | 同步 `~/.claude/statusline.zsh` 的斜杠命令速查行：命令名自动扫描（已启用的 mod 与插件技能），中文说明人工维护（`scripts/labels.txt` 映射表），保证状态栏与实际可用命令一致 |
+## Claude Code Mods
+
+| 插件 | 用途 |
+| --- | --- |
+| `development-flow` | 从当前草稿派发原生子代理，回交报告并审查实际变更 |
+| `html-link` | 将消息里的本地 HTML 路径显示为可点击链接 |
+| `prompt-optimize` | 按推理档位改写当前草稿，回填输入框 |
+| `prompts` | 用 `/prompts [关键词]` 浏览、搜索和填入本地提示词 |
+
+Claude Code Mod 的配置、行为和测试见 [Mod 说明](plugins/README.md)。
+
+## 从旧版迁移
+
+1. Claude Code 中若自定义过 Prompt Library 目录，先记下旧插件的 `promptsDirectory`。
+2. 刷新 Git 市场。Claude Code 用 `claude plugin marketplace update my-plugins`，Codex 用 `codex plugin marketplace upgrade my-plugins`。
+3. 更新已安装的 `master-plugin`。Claude Code 用 `claude plugin update master-plugin@my-plugins`，Codex 用 `codex plugin add master-plugin@my-plugins` 刷新安装。
+4. 在 Claude Code 中按需安装 Mods。装好 `prompts` 后，在插件管理中把自定义目录填到它的 `promptsDirectory`，默认目录为 `~/.claude/prompts`。重开会话加载插件更新。
+
+## 仓库结构
+
+```text
+.
+├── .claude-plugin/marketplace.json    # Claude Code 市场
+├── .agents/plugins/marketplace.json   # Codex 市场
+├── master-plugin/                     # 双端共用的技能包
+│   ├── .claude-plugin/plugin.json
+│   ├── .codex-plugin/plugin.json
+│   └── skills/
+├── plugins/                           # Claude Code Mods
+│   ├── README.md
+│   ├── development-flow/
+│   ├── html-link/
+│   ├── prompt-optimize/
+│   └── prompts/
+└── tests/run-all.sh                    # 仓库测试入口
+```
+
+`DOC/` 用于本地文档剪藏，由 Git 整体忽略。

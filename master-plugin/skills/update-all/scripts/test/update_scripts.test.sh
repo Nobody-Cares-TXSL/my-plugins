@@ -176,8 +176,9 @@ test_agent_skills_limits_concurrency() {
 test_agent_skills_reruns_on_failure() {
   local name="首轮失败后降并发重跑"
   local s="$SCRIPTS_DIR/update-agent-skills.sh"
+  # 降并发通过函数传参实现（_run_skills_update 1），不写成环境变量字面量
   if grep -q 'if \[ "\$rc" -ne 0 \]' "$s" \
-     && grep -q 'SKILLS_CLONE_CONCURRENCY=1' "$s"; then
+     && grep -q '_run_skills_update 1' "$s"; then
     ok "$name"
   else
     bad "$name" "未找到失败重跑逻辑"

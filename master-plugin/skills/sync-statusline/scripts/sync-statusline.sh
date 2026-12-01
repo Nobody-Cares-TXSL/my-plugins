@@ -2,8 +2,7 @@
 # sync-statusline.sh — 自动同步 ~/.claude/statusline.zsh 的斜杠命令速查行
 #
 # 原理：
-#   命令名   自动扫描（读 settings.json 的 enabledPlugins + 扫 cache 下已启用 mod 的源码；
-#                        本插件技能则扫 skills/ 目录）
+#   命令名   扫描已启用插件的实际安装副本，读取 Mod 注册命令和 my-plugins 的技能
 #   显示文本  人工维护（scripts/labels.txt 的「命令名<TAB>显示文本」映射表）
 #   显示顺序  也由 labels.txt 的行序决定
 #
@@ -16,7 +15,6 @@ STATUSLINE="$HOME/.claude/statusline.zsh"
 SETTINGS="$HOME/.claude/settings.json"
 CACHE="$HOME/.claude/plugins/cache"
 INSTALLED="$HOME/.claude/plugins/installed_plugins.json"
-SKILLS_DIR="$SCRIPT_DIR/../.."   # scripts/ -> sync-statusline/ -> skills/
 
 DRY_RUN=0
 [[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
@@ -27,7 +25,7 @@ done
 
 # ---------- 1. 扫描命令名 ----------
 
-mod_cmds=$(python3 - "$SETTINGS" "$CACHE" "$INSTALLED" <<'PYEOF'
+detected=$(python3 - "$SETTINGS" "$CACHE" "$INSTALLED" <<'PYEOF'
 import json, re, sys
 from pathlib import Path
 
@@ -53,17 +51,19 @@ try:
 except Exception:
     pass  # 读不到就退回扫缓存目录
 
-names, seen = [], set()
-for d in sorted(cache_path.glob("*/*/*/")):
-    parts = d.parts
-    pid = f"{parts[-2]}@{parts[-3]}"
-    if not enabled.get(pid) or pid in seen:
+mod_names, skill_names = set(), set()
+for pid, is_enabled in enabled.items():
+    if not is_enabled:
         continue
-    # 优先用 installed_plugins.json 指向的目录；没有记录才用缓存里扫到的这个
-    d = installed.get(pid, d)
-    if not d.is_dir():
+    name, _, market = pid.rpartition("@")
+    root = installed.get(pid)
+    if root is None:
+        root = next(iter(sorted((cache_path / market / name).glob("*/"))), None)
+    if root is None or not root.is_dir():
         continue
-    hj = d / "hooks" / "hooks.json"
+    if market == "my-plugins":
+        skill_names.update(skill.parent.name for skill in (root / "skills").glob("*/SKILL.md"))
+    hj = root / "hooks" / "hooks.json"
     if not hj.is_file():
         continue
     try:
@@ -73,7 +73,7 @@ for d in sorted(cache_path.glob("*/*/*/")):
     if not mods:
         continue  # 不是 mod
 
-    visited, queue = set(), [d / "hooks" / mp for mp in mods]
+    visited, queue = set(), [root / "hooks" / mp for mp in mods]
     while queue:
         src = queue.pop(0)
         if src in visited or not src.is_file():
@@ -82,23 +82,26 @@ for d in sorted(cache_path.glob("*/*/*/")):
         text = src.read_text(encoding="utf-8")
         for m in REGISTER_RE.finditer(text):
             nm = NAME_RE.search(m.group(1))
-            if nm and nm.group(1) not in names:
-                names.append(nm.group(1))
+            if nm:
+                mod_names.add(nm.group(1))
         for rel in IMPORT_RE.findall(text):
             queue.append((src.parent / rel).resolve())
-    seen.add(pid)
-print("\n".join(names))
+for name in sorted(mod_names):
+    print(f"mod\t{name}")
+for name in sorted(skill_names):
+    print(f"skill\t{name}")
 PYEOF
 )
 
-plugin_cmds=$(find "$SKILLS_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort || true)
+mod_cmds=$(awk -F '\t' '$1 == "mod" { print $2 }' <<<"$detected")
+plugin_cmds=$(awk -F '\t' '$1 == "skill" { print $2 }' <<<"$detected")
 
 # ---------- 2. 按 labels.txt 的分节与行序生成两行 ----------
 # labels.txt 用 "# --- mods ---" / "# --- ownmods ---" / "# --- plugin ---" 标记分节，
 # 节内行序即状态栏里的顺序。
 #   mods    外部 mod 的命令   -> 第 2 行前半
-#   ownmods 本插件 mod 的命令 -> 第 2 行后半，与前半之间用 " | " 分隔
-#   plugin  本插件技能        -> 第 3 行
+#   ownmods my-plugins 的 Mod 命令 -> 第 2 行后半，与前半之间用 " | " 分隔
+#   plugin  my-plugins 的技能      -> 第 3 行
 
 build_line() {
     local detected="$1" section="$2"

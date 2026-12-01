@@ -1,0 +1,8 @@
+{
+  "name": "development-flow",
+  "version": "1.0.0",
+  "description": "用当前草稿启动 Claude Code 原生子代理并交回报告",
+  "author": {
+    "name": "Nobody-Cares-TXSL"
+  }
+}

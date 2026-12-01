@@ -35,7 +35,7 @@ function draftStubs(on: any, initial: string) {
 }
 const mount = ($: any, on: any, surface: 'terminal' | 'desktop' = 'terminal') => {
   on('ui.render', ($: any, e: any) => $.ui.resolve(e).Text({ children: ['base'] }))
-  return $.ui.mount({ plugin: 'master-plugin', surface, component: 'AbovePrompt', props: BAND })
+  return $.ui.mount({ plugin: 'prompt-optimize', surface, component: 'AbovePrompt', props: BAND })
 }
 
 test('三档优化按钮始终可见，未点击不调用模型', async ($, on) => {

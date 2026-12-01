@@ -1,0 +1,16 @@
+{
+  "name": "prompts",
+  "version": "1.0.0",
+  "description": "浏览、搜索和填入本地提示词",
+  "author": {
+    "name": "Nobody-Cares-TXSL"
+  },
+  "userConfig": {
+    "promptsDirectory": {
+      "type": "string",
+      "title": "Prompt 库目录",
+      "description": "存放 Markdown 提示词的绝对路径，也支持 ~/。支持子文件夹浏览和全文搜索。",
+      "default": "~/.claude/prompts"
+    }
+  }
+}
