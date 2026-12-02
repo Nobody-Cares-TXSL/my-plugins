@@ -8,6 +8,7 @@
 plugins/
 ├── prompts/hooks/
 ├── html-link/hooks/
+├── file-diff/hooks/
 ├── prompt-band/hooks/
 ├── prompt-optimize/hooks/
 ├── sidebar-clear/hooks/
@@ -26,21 +27,25 @@ plugins/
 |---|---|---|---|
 | `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render{component=Pane}` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
 | `html-link.js` | `ui.render{component=AssistantMessage}` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接 |
-| `prompt-band.js` | `ui.render{component=AbovePrompt、AbovePromptList}` | Terminal | 将草稿优化和子代理派发合并到 Powerline |
+| `prompt-band.js` | `ui.render{component=AbovePrompt、AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发和文件差异控件 |
+| `file-diff.js` | `session.start`、`command.run`、`ui.render`、`ui.scroll`、`ui.key`、`ui.message` | Terminal | 打开工作区差异面板，宽屏双栏，长行可横滑 |
 | `sidebar-clear.js` | `ui.open` | 支持插件面板的界面 | 为默认背景的插件侧栏补上透明背景 |
 | `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 按推理档位重构当前草稿，只回填、不发送；装了 `prompt-band` 时改用 Powerline 控件 |
 | `development-flow.js` | `ui.render{component=AbovePrompt}`、`agent.spawn`、`tool.call`、`turn.complete`、`session.end` | 按钮仅 Terminal、Desktop 的主对话 | 直接派发当前草稿给内置子代理，交回结果并审查实际改动；装了 `prompt-band` 时改用 Powerline 控件 |
 
 这里的运行范围是各模块当前代码中的实际判断，不代表所有 Claude Code surface 都支持相同的界面能力。
 
-从仓库根目录试用两个界面 Mod：
+从仓库根目录试用界面 Mods：
 
 ```bash
 claude --plugin-dir ./plugins
 ```
 
-- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔，为草稿优化的各档位、还原、探索和实现分别着色。输入区可用宽度达到 48 列时，仅安装 `prompt-optimize` 或 `development-flow` 也会显示对应的一组 Powerline 按钮。两个都安装时合并两组。更窄时各 Mod 使用自己的控件。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
+- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔。输入区可用宽度达到 48 列时，已安装的草稿优化和子代理派发可加入 Powerline。达到 64 列时，文件差异也可加入。各 Mod 支持独立使用。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
+- `file-diff` 可通过 Powerline 的「差异」按钮或 `/file-diff` 打开。「全部」比较工作区与 `HEAD`，「未暂存」比较索引与工作区，「已暂存」比较 `HEAD` 与索引，「未跟踪」显示新文件。仅「未暂存」用绿色底标出新增行，用红色底标出删除行。每组显示文件数量，列表最多同时显示八项。在列表上滚动鼠标滚轮，或聚焦面板后按 `Shift+↑` / `Shift+↓`，可逐项浏览。宽面板左旧右新，窄面板显示行内差异。按住代码区域左右拖动可横滑长行，代码区的滚轮上下浏览差异。双栏共用横向位置，保留行号、增删标记和语法高亮。按 `r` 刷新，`Esc` 关闭。分栏行配对参考 MIT 许可的 [cc-split-diff-view](https://github.com/neteye-platform/cc-split-diff-view)。
 - `sidebar-clear` 改编自 [上游 sidebar-clear](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/sidebar-clear)，保留 MIT 许可。显式背景、设置面板和变更面板继续使用原背景。已装 `prompts` 时，打开 `/prompts` 可以查看效果。半透明程度由终端自身的不透明度设置决定。
+
+`scripts/trackpad.py` 可作为交互式 Claude 的终端输入转接层。若 zsh 已配置透明调用，平时仍输入 `claude --plugin-dir ./plugins`。打开「文件差异」，把指针放在代码区即可双指横滑。实测 tmux 3.4 会丢失一个横滚方向，双向触摸板操作请在 tmux 外使用。
 
 ## 3. prompts：本地提示词库
 

@@ -1,4 +1,4 @@
-const MERGEABLE = ['prompt-optimize', 'development-flow']
+const MERGEABLE = ['prompt-optimize', 'development-flow', 'file-diff']
 
 function hasGroup(tree, key) {
   return tree?.props?.key === key || tree?.children?.some(child => hasGroup(child, key))

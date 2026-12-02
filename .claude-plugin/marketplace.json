@@ -32,8 +32,13 @@
     },
     {
       "name": "prompt-band",
-      "description": "在 Claude Code 输入框上方以 Powerline 显示草稿优化和子代理派发",
+      "description": "在 Claude Code 输入框上方以 Powerline 聚合已安装的 Mod 控件",
       "source": "./plugins/prompt-band"
+    },
+    {
+      "name": "file-diff",
+      "description": "在 Claude Code 终端横向滚动查看 Git 工作区差异",
+      "source": "./plugins/file-diff"
     },
     {
       "name": "sidebar-clear",
