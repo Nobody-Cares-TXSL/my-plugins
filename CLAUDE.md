@@ -41,6 +41,7 @@ codex plugin add master-plugin@my-plugins
 - 通用技能放在 `master-plugin/skills/<name>/SKILL.md`。Claude Code Mods 放在 `plugins/<name>/`，入口在各自的 `hooks/hooks.json`。
 - SKILL.md frontmatter 遵循 [Agent Skills 规范](https://agentskills.io/specification)：`name` 必填，只允许 `[a-z0-9-]` 且必须与目录名一致；`description` 必填；`allowed-tools` 用空格分隔字符串（不是 YAML 数组）；`compatibility` 声明环境依赖。`argument-hint` 是 Claude 专有扩展，Codex 会忽略，保留无妨
 - Mod 测试放在所属插件的 `tests/*.test.ts`，用 `claude plugin test ./plugins/<name>` 执行。技能的 Node/Shell 测试留在 `skills/<name>/scripts/test/`。仓库根的 `tests/run-all.sh` 统一执行。
+- Mod 想接入 Powerline，实现 `ui.render{component=powerlineSegments, plugin=<自己>}` 返回带底色的按钮分段即可；`prompt-band` 负责聚合与绘制分隔符，不参与各 Mod 的按钮内容
 - push skill 依赖约定式提交规范（Conventional Commits），需用户两次确认（commit + push）
 - update-all 的 shell 脚本位于 `master-plugin/skills/update-all/scripts/`，使用 `set -euo pipefail`
 - update-my-plugins 流程：优化技能 → 同步 CLAUDE.md/README.md → 提交前 bump 版本（随本次提交入库）→ push → 更新本地插件

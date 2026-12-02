@@ -8,10 +8,17 @@
 plugins/
 ├── prompts/hooks/
 ├── html-link/hooks/
-├── file-diff/hooks/
 ├── prompt-band/hooks/
 ├── prompt-optimize/hooks/
 ├── sidebar-clear/hooks/
+├── file-diff/
+│   ├── hooks/
+│   │   ├── hooks.json
+│   │   ├── file-diff.js
+│   │   ├── diff.js
+│   │   ├── diff-view.js
+│   │   └── drag.js
+│   └── scripts/trackpad.py
 └── development-flow/hooks/
     ├── hooks.json
     ├── development-flow.js
@@ -26,7 +33,7 @@ plugins/
 | 模块 | 注册事件 | 运行范围 | 职责 |
 |---|---|---|---|
 | `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render`、`ui.close` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
-| `html-link.js` | `ui.render{component=AssistantMessage}` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接 |
+| `html-link.js` | `ui.render{component=AssistantMessage}`、`session.end` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接；会话结束时清缓存 |
 | `prompt-band.js` | `ui.render{component=AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发、文件差异和提示词库控件 |
 | `file-diff.js` | `session.start`、`command.run`、`ui.render`、`ui.scroll`、`ui.key`、`ui.message` | Terminal | 打开工作区行内差异面板，长行可横滑 |
 | `sidebar-clear.js` | `ui.open` | 支持插件面板的界面 | 为默认背景的插件侧栏补上透明背景 |
@@ -210,8 +217,9 @@ claude --plugin-dir ./plugins/prompts
 - `plugins/development-flow/tests/development-flow.test.ts`：探索派发草稿并注入说明、默认工具集派发 Explore 且只带最近一条回复、无可用搜索工具时不派发、普通原生派发不加插件说明、空草稿与说明缺失时的拒绝、实现派发给 general-purpose、启动确认后关闭重复派发并强制探索只读与按代理 ID 回交、不改写宿主规划提醒。未运行真实子代理模型。
 - `plugins/prompt-band/tests/prompt-band.test.ts` 覆盖分段拼接、按钮点击归属、宽度阈值和独立行回退。
 - `plugins/sidebar-clear/tests/sidebar-clear.test.ts` 覆盖第三方插件默认背景、显式背景和宿主内置面板。
+- `plugins/file-diff/tests/file-diff.test.ts` 覆盖行内差异的增删顺序与长行横滑到末尾，以及 Git 状态分组时的未暂存文件、新文件和跨分组文件。
 
-**prompts 目前没有对应的自动化测试文件。** `html-link` 的真实浏览器启动、点击后的桌面表现与 `mdview` 的跨插件顺序，以及 `prompt-band` 和 `sidebar-clear` 的实际视觉效果仍需手动验收；`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
+**prompts 目前没有对应的自动化测试文件。** `html-link` 的真实浏览器启动、点击后的桌面表现与 `mdview` 的跨插件顺序，`file-diff` 的真实横滑与终端宽度差异，以及 `prompt-band` 和 `sidebar-clear` 的实际视觉效果仍需手动验收；`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
 
 ### 手动验收清单
 
