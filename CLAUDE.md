@@ -44,7 +44,7 @@ codex plugin add master-plugin@my-plugins
 - Mod 测试放在所属插件的 `tests/*.test.ts`，用 `claude plugin test ./plugins/<name>` 执行。技能的 Node/Shell 测试留在 `skills/<name>/scripts/test/`。仓库根的 `tests/run-all.sh` 统一执行。
 - Mod 想接入 Powerline，实现 `ui.render{component=powerlineSegments, plugin=<自己>}` 返回带底色的按钮分段即可；`prompt-band` 负责聚合与绘制分隔符，不参与各 Mod 的按钮内容
 - push skill 依赖约定式提交规范（Conventional Commits），需用户两次确认（commit + push）
-- update-all 的 shell 脚本位于 `master-plugin/skills/update-all/scripts/`，使用 `set -euo pipefail`
+- update-all 的 shell 脚本位于 `master-plugin/skills/update-all/scripts/`，使用 `set -euo pipefail`。**例外**：编排脚本 `update-all.sh` 用 `set -uo pipefail`（不带 `-e`），这样单个 job 失败不会中断整轮，失败由退出码汇总。全量更新走它（三条 lane 并发，退出码 0/1/2），组件细节在 `master-plugin/skills/update-all/references/`
 - update-my-plugins 流程：优化技能 → 同步 CLAUDE.md/README.md → 提交前 bump 版本（随本次提交入库）→ push → 更新本地插件
 - sync-statusline 的脚本与 `labels.txt` 位于 `master-plugin/skills/sync-statusline/scripts/`。新增要显示的命令时，在对应分组补 `<命令名><TAB><显示文本>` 映射。
 - 所有需要网络的脚本设置 `http_proxy/https_proxy=http://127.0.0.1:7890`
@@ -55,14 +55,14 @@ codex plugin add master-plugin@my-plugins
 |------|------|---------|
 | Claude Code 插件 | `~/.claude/settings.json` → `enabledPlugins` | `claude plugin update` |
 | 插件安装信息 | `~/.claude/plugins/installed_plugins.json` | — |
-| npx skills 管理的技能 | `~/.agents/skills/`（清单：`~/.agents/.skill-lock.json`） | `npx skills update -g` |
-| agent-reach skill | `~/.agents/skills/agent-reach/`（权威）；`~/.claude/skills/agent-reach` 为符号链接 | pipx upgrade + skill 同步 |
+| npx skills 管理的技能 | `~/.agents/skills/`（清单：`~/.agents/.skill-lock.json`） | `npx -y skills@latest update -g` |
+| agent-reach skill | `~/.agents/skills/agent-reach/`（权威）；`~/.claude/skills/agent-reach` 为符号链接 | 全量由 `pipx upgrade-all` 覆盖 + `agent-reach update --sync-only` 刷 skill；单组件模式才 `pipx upgrade` |
 | notebooklm | pipx venv + `~/.claude/skills/notebooklm/` | pipx upgrade + skill install |
 | opencode CLI | `~/.opencode/bin/opencode` | `opencode upgrade --method curl` |
 | omp CLI | `~/.bun/bin/omp`（bun 全局 `@oh-my-pi/pi-coding-agent`） | `omp update` |
 | pi CLI | `~/.pi/agent/bin/pi`（`~/.local/bin/pi` 为符号链接） | `pi update` |
 | OpenDesign | `/home/duan/Project/open-design`（生产 daemon `:7456`，tmux `opendesign-prod`） | `git pull` + `pnpm --filter @open-design/{daemon,web} build` |
-| npm 全局包 | `~/.nvm/versions/node/*/lib/node_modules` | `npm update -g`（npm/pnpm/corepack 锁定大版本） |
+| npm 全局包 | `~/.nvm/versions/node/*/lib/node_modules` | 逐包 `npm install -g <包>@<latest>`，跨大版本不动；共享工具由 `--shared` 在 lane 结束后更新 |
 | pipx 包 | `~/.local/share/pipx/venvs` | `pipx upgrade-all` |
 | uv tool 包 | `~/.local/share/uv/tools/`（命令软链在 `~/.local/bin/`） | `uv tool upgrade --all` |
 | cargo 安装来源 | `~/.cargo/.crates.toml` | `registry+` 走 `cargo install`，`path+` 必须在源码目录 `cargo install --force --path .` |

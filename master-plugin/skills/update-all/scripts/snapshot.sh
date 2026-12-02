@@ -3,8 +3,9 @@
 # 用法: bash snapshot.sh [before|after]
 set -euo pipefail
 
-export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"
+
+setup_node_path
 # bun 全局包（omp）与 ~/.local/bin（pi）不在 nvm 路径下，补进 PATH 供采集
 export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
 
@@ -14,9 +15,12 @@ PLUGINS="$HOME/.claude/plugins/installed_plugins.json"
 AGENT_SKILLS="$HOME/.agents/skills"
 REACH_SKILL="$HOME/.agents/skills/agent-reach"
 
-# 落盘：输出同时写入文件，供更新后对比（防上下文丢失）
-SNAP_FILE="${TMPDIR:-$HOME/.cache/tmp}/update-all-snapshot-$LABEL.txt"
-mkdir -p "$(dirname "$SNAP_FILE")"
+# 落盘：输出同时写入文件，供更新后对比（防上下文丢失）。
+# 文件名带 run id：并发跑两次全量不会互相覆盖。编排脚本按同一个 id 拼出路径并打印。
+RUN_ID="${UPDATE_ALL_RUN_ID:-$(date +%Y%m%d-%H%M%S)-$$}"
+SNAP_DIR="${TMPDIR:-$HOME/.cache/tmp}"
+SNAP_FILE="$SNAP_DIR/update-all-snapshot-$LABEL-$RUN_ID.txt"
+mkdir -p "$SNAP_DIR"
 exec > >(tee "$SNAP_FILE")
 
 echo "=== 版本快照 ($LABEL) ==="
@@ -69,7 +73,9 @@ for pth in data.get("skills", {}).get("paths", []):
   opencode_skills=0
   while IFS= read -r p; do
     [ -n "$p" ] && [ -d "$p" ] || continue
-    n=$(ls -d "$p"/*/SKILL.md 2>/dev/null | wc -l)
+    # 用 find 而不是 `ls | wc -l`：目录为空时 ls 返回非 0，
+    # pipefail 下会让整个快照退出（编排把它当关键步骤，会导致全量更新中止）
+    n=$(find "$p" -mindepth 2 -maxdepth 2 -name SKILL.md 2>/dev/null | wc -l)
     opencode_skills=$((opencode_skills + n))
   done <<< "$OC_SKILL_PATHS"
   echo "  skills: $opencode_skills"
@@ -102,9 +108,11 @@ echo ""
 # pipx 安装的 CLI 版本：一次取全，后面 agent-reach / notebooklm 段直接复用。
 # `pipx list --short` 已经输出 "agent-reach 1.6.1" 这样的行，
 # 不必再启动 agent-reach doctor（0.3s）或 notebooklm --version（1-2s）问一遍。
+# 整轮快照只调一次 pipx（每轮约 0.9s，三段各自调用则是三倍）。
+PIPX_LIST=""
+command -v pipx >/dev/null 2>&1 && PIPX_LIST="$(pipx list --short 2>/dev/null || true)"
 pipx_ver() {
-  command -v pipx >/dev/null 2>&1 || return 0
-  pipx list --short 2>/dev/null | awk -v p="$1" '$1 == p {print $2; exit}'
+  printf '%s\n' "$PIPX_LIST" | awk -v p="$1" '$1 == p {print $2; exit}'
 }
 
 # agent-reach CLI + skill
@@ -167,7 +175,7 @@ echo ""
 # pipx
 echo "--- pipx ---"
 if command -v pipx &>/dev/null; then
-  pipx list --short 2>/dev/null | sed 's/^/  /'
+  printf '%s\n' "$PIPX_LIST" | sed 's/^/  /'
 else
   echo "  not installed"
 fi

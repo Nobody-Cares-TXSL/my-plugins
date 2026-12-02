@@ -5,18 +5,21 @@
 # 重启策略：仅当更新前服务在运行时才重启；原本未运行则只构建、不擅自拉起。
 set -euo pipefail
 
-export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-NVM_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1 || true)"
-export PATH="${NVM_BIN:+$NVM_BIN:}$HOME/.local/bin:$PATH"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"
 
-export http_proxy=http://127.0.0.1:7890
-export https_proxy=http://127.0.0.1:7890
+setup_node_path
+export PATH="$HOME/.local/bin:$PATH"
+set_proxy
+proxy_preflight || exit 2
 
-REPO=/home/duan/Project/open-design
-PORT=7456
-TMUX_SESSION=opendesign-prod
+REPO="${OPENDESIGN_REPO:-/home/duan/Project/open-design}"
+PORT="${OPENDESIGN_PORT:-7456}"
+TMUX_SESSION="${OPENDESIGN_TMUX_SESSION:-opendesign-prod}"
 DAEMON_RE='^([^ ]*/)?node [^ ]*apps/daemon/dist/cli\.js'
+# 跨重跑保持「本次更新前服务是否在运行」。
+# 少了它，构建失败后重跑会把 was_running 重算为 0 → 走「仅构建不启动」分支，
+# 生产服务永远不恢复，必须人工 tmux 起。
+STATE_FILE="${TMPDIR:-$HOME/.cache/tmp}/update-all-opendesign.state"
 
 log(){ echo "[opendesign] $*"; }
 die(){ echo "[opendesign] ✗ $*" >&2; exit 1; }
@@ -36,27 +39,46 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 log "branch=$branch upstream=$upstream node=$(env node --version 2>/dev/null || echo '?') pnpm=$(env pnpm --version 2>/dev/null || echo '?')"
 
-# 记录更新前服务是否在运行（决定更新后是否重启）
+# 记录更新前服务是否在运行（决定更新后是否重启）。
+# 状态文件只在「原本在跑」时创建——它的存在本身就表示 was_running=1。
+# 「原本没跑」不需要持久化：重跑时重新探测仍然是没跑。
 was_running=0
-if ss -lnt 2>/dev/null | grep -q ":$PORT "; then was_running=1; fi
-if [ -n "$(pgrep -f "$DAEMON_RE" || true)" ]; then was_running=1; fi
-if tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then was_running=1; fi
+if [ -f "$STATE_FILE" ]; then
+  was_running=1
+  log "检测到上次未完成的更新，沿用更新前状态: was_running=1"
+else
+  if ss -lnt 2>/dev/null | grep -q ":$PORT "; then was_running=1; fi
+  if [ -n "$(pgrep -f "$DAEMON_RE" || true)" ]; then was_running=1; fi
+  if tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then was_running=1; fi
+  if [ "$was_running" = 1 ]; then
+    mkdir -p "$(dirname "$STATE_FILE")"
+    : > "$STATE_FILE"
+  fi
+fi
 log "更新前服务运行中: $was_running"
 
 # 1. Git 拉取（仅本次命令强制 HTTP/1.1，不改全局配置）
 BEFORE=$(git rev-parse HEAD)
 log "git pull --ff-only (BEFORE=$BEFORE)"
-git -c http.version=HTTP/1.1 pull --ff-only || die "git pull --ff-only 失败（不强制/不合并/不变基）"
+timeout 180 git -c http.version=HTTP/1.1 pull --ff-only || die "git pull --ff-only 失败（不强制/不合并/不变基）"
 AFTER=$(git rev-parse HEAD)
 log "AFTER=$AFTER"
 
 if [ "$BEFORE" = "$AFTER" ]; then
   if healthy; then
     log "✅ 已是最新且生产健康，无需重装/构建/重启"
-  else
-    log "⚠️  无新提交；生产服务未运行或健康检查失败——需单独诊断，本次不重启"
+    rm -f "$STATE_FILE"
+    exit 0
   fi
-  exit 0
+  # 服务不健康：原本在跑（was_running=1）说明是上次更新中断留下的状态，
+  # 继续走构建+启动把服务恢复；原本就没跑则只诊断，不擅自拉起。
+  if [ "$was_running" = 1 ]; then
+    log "无新提交，但生产服务未运行——上次更新中断，继续构建并启动以恢复服务"
+  else
+    log "⚠️  无新提交；生产服务未运行或健康检查失败——服务原本未运行，不擅自拉起"
+    rm -f "$STATE_FILE"
+    exit 0
+  fi
 fi
 
 changed=$(git diff --name-only "$BEFORE" "$AFTER")
@@ -65,7 +87,7 @@ log "变动文件："; printf '%s\n' "$changed" | sed 's/^/  /'
 # 2. 依赖判断（仅相关文件变更时才安装）
 if printf '%s\n' "$changed" | grep -Eq '(^|/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.npmrc)$|^patches/|^scripts/postinstall\.mjs$'; then
   log "依赖相关文件变更 → pnpm install --frozen-lockfile"
-  env pnpm install --frozen-lockfile || die "frozen install 失败（不擅自改锁文件）"
+  timeout 600 env pnpm install --frozen-lockfile || die "frozen install 失败（不擅自改锁文件）"
 else
   log "依赖相关文件未变 → 跳过安装"
 fi
@@ -90,11 +112,12 @@ done
 ss -lnt 2>/dev/null | grep -q ":$PORT " && die "端口 $PORT 仍被占用，停止"
 
 # 4. 生产构建
+# 失败时不删状态文件——它记录着「本次更新前服务在跑」，重跑时靠它恢复服务
 log "构建 daemon + web"
-env pnpm --filter @open-design/daemon build || die "daemon 构建失败（旧服务已停）"
-env pnpm --filter @open-design/web build || die "web 构建失败（旧服务已停）"
-[ -f apps/daemon/dist/cli.js ] || die "缺少 apps/daemon/dist/cli.js"
-[ -f apps/web/out/index.html ] || die "缺少 apps/web/out/index.html"
+timeout 600 env pnpm --filter @open-design/daemon build || die "daemon 构建失败（旧服务已停；修好后重跑本脚本会自动恢复服务）"
+timeout 600 env pnpm --filter @open-design/web build || die "web 构建失败（旧服务已停；修好后重跑本脚本会自动恢复服务）"
+[ -f apps/daemon/dist/cli.js ] || die "缺少 apps/daemon/dist/cli.js（修好后重跑本脚本会自动恢复服务）"
+[ -f apps/web/out/index.html ] || die "缺少 apps/web/out/index.html（修好后重跑本脚本会自动恢复服务）"
 log "构建产物就绪"
 
 # 5. 启动生产（仅原本在跑时重启；node 用绝对路径，规避 tmux 内懒加载函数失效）
@@ -120,5 +143,8 @@ if [ "$was_running" = 1 ]; then
 else
   log "服务原本未运行 → 仅完成构建，未自动启动（需要时手动起生产模式）"
 fi
+
+# 更新成功，状态文件不再需要（下次运行会重新探测当前状态）
+rm -f "$STATE_FILE"
 
 log "✅ 更新完成：${BEFORE:0:9} → ${AFTER:0:9}"

@@ -139,11 +139,14 @@ test_plugins_skips_local_codex_markets() {
   fi
 }
 
-# codex 是 zsh 懒加载函数，脚本里必须用 env + PATH 注入调用
+# codex 是 zsh 懒加载函数，脚本里必须用 env + PATH 注入调用。
+# PATH 注入的具体实现已收敛到 _common.sh，两处都要检查。
 test_plugins_uses_env_for_codex() {
   local name="update-plugins.sh 用 env 调 codex"
-  local s="$SCRIPTS_DIR/update-plugins.sh"
-  if grep -q 'CODEX_RUN="env ' "$s" && grep -q 'nvm/versions/node' "$s"; then
+  local s="$SCRIPTS_DIR/update-plugins.sh" c="$SCRIPTS_DIR/_common.sh"
+  if grep -q 'CODEX_RUN="env ' "$s" \
+     && grep -q 'nvm/versions/node' "$c" \
+     && grep -q 'setup_node_path' "$s"; then
     ok "$name"
   else
     bad "$name" "未用 env + PATH 注入"
@@ -304,6 +307,175 @@ test_npm_allow_scripts() {
   fi
 }
 
+
+# 逐包安装而非 npm update -g：后者重算整树（5-11 分钟）且会替换正在被使用的 pnpm/codex。
+# 行为验证：假 npm 提供 outdated 表，断言只安装非共享的包、共享工具被跳过。
+test_npm_installs_per_package() {
+  local name="update-npm.sh 逐包安装并跳过共享工具"
+  local home="$TMP_ROOT/home-npm"
+  local bin="$home/bin" root="$home/root"
+  mkdir -p "$bin" "$root"
+  cat > "$bin/npm" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo "11.5.0" ;;
+  root) echo "$NPM_ROOT" ;;
+  outdated)
+    cat <<'TBL'
+Package              Current  Wanted  Latest  Location  Depended by
+pnpm                 12.23.0  12.25.1 12.25.1  node_modules/pnpm  global
+@openai/codex        0.170.0  0.173.0 0.173.0  node_modules/@openai/codex  global
+chrome-devtools-mcp  1.14.0   1.15.0  1.15.0   node_modules/chrome-devtools-mcp  global
+TBL
+    exit 1 ;;
+  install) echo "install $*" >> "$INSTALL_LOG"; echo "added 1 package" ;;
+esac
+exit 0
+STUB
+  chmod +x "$bin/npm"
+  for t in npm pnpm corepack; do mkdir -p "$root/$t"; echo '{"version":"11.0.0"}' > "$root/$t/package.json"; done
+  local log="$home/install.log"; : > "$log"
+  NPM_ROOT="$root" INSTALL_LOG="$log" HOME="$home" PATH="$bin:$PATH" \
+    UPDATE_ALL_SKIP_PROXY_CHECK=1 timeout 60 bash "$SCRIPTS_DIR/update-npm.sh" >/dev/null 2>&1 || true
+  if grep -q 'chrome-devtools-mcp@1.15.0' "$log" \
+     && ! grep -q 'pnpm@' "$log" \
+     && ! grep -q '@openai/codex@' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "实际安装: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+# 单个包失败不能让其余包被跳过，且最终退出码非零
+test_npm_per_package_failure() {
+  local name="update-npm.sh 单包失败继续装其余包并退出非零"
+  local home="$TMP_ROOT/home-npm2"
+  local bin="$home/bin" root="$home/root"
+  mkdir -p "$bin" "$root"
+  cat > "$bin/npm" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo "11.5.0" ;;
+  root) echo "$NPM_ROOT" ;;
+  outdated)
+    cat <<'TBL'
+Package    Current  Wanted  Latest  Location  Depended by
+pkg-a      1.0.0    1.1.0   1.1.0   node_modules/pkg-a  global
+pkg-b      1.0.0    1.1.0   1.1.0   node_modules/pkg-b  global
+TBL
+    exit 1 ;;
+  install) echo "install $*" >> "$INSTALL_LOG"; [[ "$*" == *pkg-a* ]] && exit 1; echo ok ;;
+esac
+exit 0
+STUB
+  chmod +x "$bin/npm"
+  for t in npm pnpm corepack; do mkdir -p "$root/$t"; echo '{"version":"11.0.0"}' > "$root/$t/package.json"; done
+  local log="$home/install.log"; : > "$log"
+  local rc=0
+  NPM_ROOT="$root" INSTALL_LOG="$log" HOME="$home" PATH="$bin:$PATH" \
+    UPDATE_ALL_SKIP_PROXY_CHECK=1 timeout 60 bash "$SCRIPTS_DIR/update-npm.sh" >/dev/null 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ] && grep -q 'pkg-b' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "rc=$rc 安装记录: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+
+# ---------- 7b. 跨大版本不更新 ----------
+
+# 通用 fixture：给定 outdated 表，跑 update-npm.sh，输出安装记录
+_run_npm_case() {
+  local home="$1" table="$2"; shift 2
+  local bin="$home/bin" root="$home/root"
+  mkdir -p "$bin" "$root"
+  cat > "$bin/npm" <<STUB
+#!/usr/bin/env bash
+case "\$1" in
+  --version) echo "11.5.0" ;;
+  root) echo "\$NPM_ROOT" ;;
+  outdated) cat <<'TBL'
+$table
+TBL
+    exit 1 ;;
+  install) echo "install \$*" >> "\$INSTALL_LOG"; echo "added 1 package" ;;
+esac
+exit 0
+STUB
+  chmod +x "$bin/npm"
+  local t
+  for t in npm pnpm corepack; do mkdir -p "$root/$t"; echo '{"version":"11.0.0"}' > "$root/$t/package.json"; done
+  : > "$home/install.log"
+  NPM_ROOT="$root" INSTALL_LOG="$home/install.log" HOME="$home" PATH="$bin:$PATH" \
+    UPDATE_ALL_SKIP_PROXY_CHECK=1 timeout 60 bash "$SCRIPTS_DIR/update-npm.sh" "$@" >/dev/null 2>&1 || true
+}
+
+test_npm_skips_major_bump() {
+  local name="跨大版本跳过、同大版本安装"
+  local home="$TMP_ROOT/home-nm-major"; mkdir -p "$home"
+  _run_npm_case "$home" "Package  Current  Wanted  Latest  Location  Depended by
+pkg-major  1.0.0    2.0.0   2.0.0   node_modules/pkg-major  global
+pkg-minor  1.0.0    1.2.0   1.2.0   node_modules/pkg-minor  global"
+  local log="$home/install.log"
+  if grep -q 'pkg-minor@1.2.0' "$log" && ! grep -q 'pkg-major@' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "安装记录: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+test_npm_treats_zero_minor_as_breaking() {
+  local name="0.x 的 minor 变更按破坏性跳过"
+  local home="$TMP_ROOT/home-nm-zero"; mkdir -p "$home"
+  _run_npm_case "$home" "Package  Current  Wanted  Latest  Location  Depended by
+pkg-zero  0.1.0    0.2.0   0.2.0   node_modules/pkg-zero  global"
+  if ! grep -q 'pkg-zero@' "$home/install.log"; then
+    ok "$name"
+  else
+    bad "$name" "不该安装: $(tr '\n' '|' < "$home/install.log")"
+  fi
+}
+
+test_npm_installs_missing() {
+  local name="MISSING 状态直接安装"
+  local home="$TMP_ROOT/home-nm-missing"; mkdir -p "$home"
+  _run_npm_case "$home" "Package  Current  Wanted  Latest  Location  Depended by
+pkg-miss  MISSING  1.2.3   1.2.3   node_modules/pkg-miss  global"
+  if grep -q 'pkg-miss@1.2.3' "$home/install.log"; then
+    ok "$name"
+  else
+    bad "$name" "未安装: $(tr '\n' '|' < "$home/install.log")"
+  fi
+}
+
+test_npm_shared_mode_only_shared() {
+  local name="--shared 模式只处理共享工具"
+  local home="$TMP_ROOT/home-nm-shared"; mkdir -p "$home"
+  _run_npm_case "$home" "Package  Current  Wanted  Latest  Location  Depended by
+pnpm     12.23.0  12.25.1 12.25.1  node_modules/pnpm  global
+pkg-other 1.0.0   1.1.0   1.1.0   node_modules/pkg-other  global" --shared
+  local log="$home/install.log"
+  if grep -q 'pnpm@12.25.1' "$log" && ! grep -q 'pkg-other' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "安装记录: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+
+# Latest 跨大版本但 Wanted 同大版本时，升到 Wanted 而不是放弃更新
+test_npm_falls_back_to_wanted() {
+  local name="Latest 跨大版本时退到 Wanted"
+  local home="$TMP_ROOT/home-nm-wanted"; mkdir -p "$home"
+  _run_npm_case "$home" "Package  Current  Wanted  Latest  Location  Depended by
+pkg-fb    1.2.0    1.9.0   2.0.0   node_modules/pkg-fb  global"
+  if grep -q 'pkg-fb@1.9.0' "$home/install.log" && ! grep -q 'pkg-fb@2.0.0' "$home/install.log"; then
+    ok "$name"
+  else
+    bad "$name" "安装记录: $(tr '\n' '|' < "$home/install.log")"
+  fi
+}
+
 # ---------- 8. 下载后冒烟测试 ----------
 
 test_download_verify() {
@@ -354,6 +526,160 @@ PY3
   fi
 }
 
+
+# ---------- 10. --skip-pipx 跳过重复的 pipx 升级 ----------
+
+# 全量流程里 pipx upgrade-all 已覆盖 agent-reach/notebooklm，再升一次是重复网络往返。
+test_skip_pipx_flag() {
+  local name="--skip-pipx 时不调 pipx，只刷 skill"
+  local home="$TMP_ROOT/home10"
+  local bin="$home/bin"
+  mkdir -p "$bin"
+  cat > "$bin/pipx" <<'STUB'
+#!/usr/bin/env bash
+echo "pipx $*" >> "$CALL_LOG"
+STUB
+  cat > "$bin/agent-reach" <<'STUB'
+#!/usr/bin/env bash
+echo "agent-reach $*" >> "$CALL_LOG"
+STUB
+  chmod +x "$bin/pipx" "$bin/agent-reach"
+  local log="$home/calls.log"
+  : > "$log"
+  CALL_LOG="$log" HOME="$home" PATH="$bin:$PATH" UPDATE_ALL_SKIP_PROXY_CHECK=1 \
+    timeout 30 bash "$SCRIPTS_DIR/update-agent-reach.sh" --skip-pipx >/dev/null 2>&1 || true
+  if ! grep -q '^pipx ' "$log" && grep -q 'agent-reach update --sync-only' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "实际调用: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+# 不带参数时保持原行为：CLI 一起升
+test_no_skip_pipx_by_default() {
+  local name="不带参数时仍执行 pipx upgrade"
+  local home="$TMP_ROOT/home11"
+  local bin="$home/bin"
+  mkdir -p "$bin"
+  cat > "$bin/pipx" <<'STUB'
+#!/usr/bin/env bash
+echo "pipx $*" >> "$CALL_LOG"
+STUB
+  cat > "$bin/agent-reach" <<'STUB'
+#!/usr/bin/env bash
+echo "agent-reach $*" >> "$CALL_LOG"
+STUB
+  chmod +x "$bin/pipx" "$bin/agent-reach"
+  local log="$home/calls.log"
+  : > "$log"
+  CALL_LOG="$log" HOME="$home" PATH="$bin:$PATH" UPDATE_ALL_SKIP_PROXY_CHECK=1 \
+    timeout 30 bash "$SCRIPTS_DIR/update-agent-reach.sh" >/dev/null 2>&1 || true
+  if grep -q 'pipx upgrade agent-reach' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "实际调用: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+# ---------- 11. snapshot 只调一次 pipx ----------
+
+test_snapshot_calls_pipx_once() {
+  local name="snapshot.sh 只调一次 pipx list"
+  local home="$TMP_ROOT/home12"
+  local bin="$home/bin"
+  mkdir -p "$bin" "$home/.claude"
+  cat > "$bin/pipx" <<'STUB'
+#!/usr/bin/env bash
+echo "call" >> "$PIPX_COUNT"
+echo "agent-reach 1.6.1"
+echo "notebooklm-py 0.8.6"
+STUB
+  chmod +x "$bin/pipx"
+  local cnt="$home/pipx.count"
+  : > "$cnt"
+  PIPX_COUNT="$cnt" HOME="$home" PATH="$bin:$PATH" TMPDIR="$home" \
+    timeout 60 bash "$SCRIPTS_DIR/snapshot.sh" before >/dev/null 2>&1 || true
+  local n; n=$(wc -l < "$cnt")
+  if [ "$n" = "1" ]; then
+    ok "$name"
+  else
+    bad "$name" "被调用 $n 次，期望 1"
+  fi
+}
+
+# ---------- 12. 代理预检 ----------
+
+test_proxy_preflight_fails_fast() {
+  local name="代理未监听时预检快速失败"
+  local out rc=0
+  out=$(UPDATE_ALL_PROXY="http://127.0.0.1:59991" timeout 10 bash -c \
+    ". '$SCRIPTS_DIR/_common.sh'; set_proxy; proxy_preflight" 2>&1) || rc=$?
+  if [ "$rc" -ne 0 ] && grep -q '未监听' <<<"$out"; then
+    ok "$name"
+  else
+    bad "$name" "rc=$rc 输出: $out"
+  fi
+}
+
+test_proxy_preflight_passes_when_listening() {
+  local name="代理在监听时预检通过"
+  # 用 python 起一个临时 TCP server 占端口
+  local port
+  port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+  timeout 20 python3 -c "
+import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', $port)); s.listen(1)
+import time; time.sleep(8)
+" &
+  local srv=$!
+  sleep 1
+  local rc=0
+  UPDATE_ALL_PROXY="http://127.0.0.1:$port" timeout 10 bash -c \
+    ". '$SCRIPTS_DIR/_common.sh'; set_proxy; proxy_preflight" >/dev/null 2>&1 || rc=$?
+  kill "$srv" 2>/dev/null || true
+  wait "$srv" 2>/dev/null || true
+  if [ "$rc" -eq 0 ]; then
+    ok "$name"
+  else
+    bad "$name" "rc=$rc"
+  fi
+}
+
+# ---------- 13. 网络命令都有 timeout ----------
+
+test_network_commands_have_timeout() {
+  local name="网络命令都包了 timeout"
+  local missing=""
+  # 形如 "  cmd args" 且是网络类命令的调用点
+  while IFS= read -r spec; do
+    local file="${spec%%:*}" pattern="${spec#*:}"
+    if ! grep -qE "$pattern" "$SCRIPTS_DIR/$file"; then
+      missing="$missing $file($pattern)"
+    fi
+  done <<'SPECS'
+update-npm.sh:timeout 120 npm outdated
+update-npm.sh:timeout 300 npm install -g
+update-pipx.sh:timeout 600 pipx upgrade-all
+update-agent-reach.sh:timeout 120 pipx upgrade agent-reach
+update-agent-reach.sh:timeout 120 agent-reach update
+update-notebooklm.sh:timeout 120 pipx upgrade notebooklm-py
+update-notebooklm.sh:timeout 120 notebooklm skill install
+update-agent-skills.sh:timeout 300 npx -y skills@latest
+update-opencode.sh:timeout 300 opencode upgrade
+update-omp.sh:timeout 300 omp update
+update-pi.sh:timeout 300 pi update
+update-opendesign.sh:timeout 180 git -c http.version
+update-opendesign.sh:timeout 600 env pnpm install
+update-opendesign.sh:timeout 600 env pnpm --filter
+SPECS
+  if [ -z "$missing" ]; then
+    ok "$name"
+  else
+    bad "$name" "缺少:$missing"
+  fi
+}
+
 echo "--- update-all 脚本测试 ---"
 test_enabled_filter
 test_script_uses_bool
@@ -364,6 +690,12 @@ test_plugins_reports_refresh_failure
 test_plugins_handles_codex
 test_plugins_skips_local_codex_markets
 test_plugins_uses_env_for_codex
+test_skip_pipx_flag
+test_no_skip_pipx_by_default
+test_snapshot_calls_pipx_once
+test_proxy_preflight_fails_fast
+test_proxy_preflight_passes_when_listening
+test_network_commands_have_timeout
 test_download_keeps_existing
 test_discover_is_readonly
 test_zip_sudo
@@ -373,6 +705,13 @@ test_agent_skills_limits_concurrency
 test_agent_skills_reruns_on_failure
 test_omp_pi_wired
 test_npm_allow_scripts
+test_npm_installs_per_package
+test_npm_per_package_failure
+test_npm_skips_major_bump
+test_npm_treats_zero_minor_as_breaking
+test_npm_installs_missing
+test_npm_shared_mode_only_shared
+test_npm_falls_back_to_wanted
 test_download_verify
 test_download_verify_behavior
 

@@ -9,8 +9,10 @@
 #   Codex:       marketplace upgrade <市场> + plugin add <包>@<市场>（无 update 子命令，重装即更新）
 set -euo pipefail
 
-export http_proxy=http://127.0.0.1:7890
-export https_proxy=http://127.0.0.1:7890
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"
+
+set_proxy
+proxy_preflight || exit 2
 
 SETTINGS="$HOME/.claude/settings.json"
 CODEX_CONFIG="$HOME/.codex/config.toml"
@@ -19,8 +21,7 @@ CODEX_CONFIG="$HOME/.codex/config.toml"
 # 用 env 直接 exec PATH 中的二进制；PATH 里没有 node 时补最新 nvm 版本。
 CODEX_BIN="$(command -v codex || true)"
 if [ -z "$CODEX_BIN" ]; then
-  _nvm_bin="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -1 || true)"
-  [ -n "$_nvm_bin" ] && export PATH="$_nvm_bin:$PATH"
+  setup_node_path
   CODEX_BIN="$(command -v codex || true)"
 fi
 CODEX_RUN=""
@@ -44,8 +45,13 @@ for market, names in sorted(groups.items()):
 ")
 
 failed_markets=()
+failed_plugins=0
 updated=0
 current=0
+
+# 没装 Claude Code CLI 时跳过 Claude 段：否则每个市场都会报「刷新失败」，
+# 把「客户端不存在」误报成「市场坏了」，噪音掩盖真实失败
+CLAUDE_BIN="$(command -v claude || true)"
 
 while read -r market plugins; do
   [ -n "$market" ] || continue
@@ -54,6 +60,10 @@ while read -r market plugins; do
 
   # 先刷新市场目录。刷新失败时该市场的版本号不可信，跳过更新而不是把
   # "拉不到"当成"已是最新"——后者会让用户以为都更新成功了。
+  if [ -z "$CLAUDE_BIN" ]; then
+    echo "  ⚠️ 未找到 claude 命令，跳过 Claude Code 侧插件更新"
+    continue
+  fi
   if ! out=$(timeout 180 claude plugin marketplace update "$market" 2>&1); then
     echo "  ⚠️ 市场 $market 刷新失败，跳过该市场的更新"
     echo "$out" | sed 's/^/     /' | tail -5
@@ -69,6 +79,7 @@ while read -r market plugins; do
     else
       echo "  ✗ $plugin@$market 更新失败"
       echo "$out" | sed 's/^/     /' | tail -3
+      failed_plugins=$((failed_plugins + 1))
     fi
   done
   echo ""
@@ -127,6 +138,7 @@ print('local' if m and re.search(r'source_type\s*=\s*\"local\"', m.group(1)) els
       else
         echo "  ✗ $plugin@$market 更新失败"
         echo "$out" | sed 's/^/     /' | tail -3
+        failed_plugins=$((failed_plugins + 1))
       fi
     done
     echo ""
@@ -137,4 +149,11 @@ echo "--- Plugin update complete: $updated 个插件已处理 ---"
 if [ ${#failed_markets[@]} -gt 0 ]; then
   echo "⚠️ ${#failed_markets[@]} 个市场刷新失败（更新已跳过）：${failed_markets[*]}"
   echo "   这些市场的版本号可能已过期，需要时手动执行对应的 marketplace update/upgrade"
+fi
+if [ "$failed_plugins" -gt 0 ]; then
+  echo "✗ $failed_plugins 个插件更新失败" >&2
+fi
+# 部分失败也要让调用方知道：全部成功才 exit 0
+if [ ${#failed_markets[@]} -gt 0 ] || [ "$failed_plugins" -gt 0 ]; then
+  exit 1
 fi

@@ -10,6 +10,8 @@
 #   - 只读检查；下载后由用户手动安装，脚本不安装、不 sudo
 set -euo pipefail
 
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"
+
 DL_DIR="$HOME/下载"
 SCAN_DIRS=("/usr/local/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "/opt")
 
@@ -225,8 +227,7 @@ download_url() {
   fname="${fname##*/}"
   [ -n "$fname" ] || { echo "无法从 URL 推断文件名"; exit 1; }
   mkdir -p "$DL_DIR"
-  export http_proxy="${http_proxy:-http://127.0.0.1:7890}"
-  export https_proxy="${https_proxy:-http://127.0.0.1:7890}"
+  set_proxy
   local dest="$DL_DIR/$fname"
   # 先下到临时文件再原子替换：curl -o 会先截断目标，下载失败会把已有的同名文件一起毁掉
   local tmp

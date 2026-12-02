@@ -2,11 +2,10 @@
 # update-agent-skills.sh — 用 npx skills 更新 ~/.agents/skills 下由它管理的 skill
 set -euo pipefail
 
-export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
-[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_common.sh"
 
-export http_proxy=http://127.0.0.1:7890
-export https_proxy=http://127.0.0.1:7890
+setup_node_path
+set_proxy
 
 AGENT_SKILLS="$HOME/.agents/skills"
 LOCK="$HOME/.agents/.skill-lock.json"
@@ -16,6 +15,7 @@ if [ ! -f "$LOCK" ]; then
   echo "--- npx skills: 未安装（$LOCK 不存在），跳过 ---"
   exit 0
 fi
+proxy_preflight || exit 2
 
 # npx skills 默认 4 路并发 clone（上游 DEFAULT_FETCH_CONCURRENCY），走代理时并发握手
 # 容易被掐断，报 gnutls_handshake() failed。降到 2 路是从源头避免，比重试更根本。
@@ -27,7 +27,7 @@ export SKILLS_CLONE_CONCURRENCY="${SKILLS_CLONE_CONCURRENCY:-2}"
 # 失败时保留完整输出供排查。返回真实退出码。
 _run_skills_update() {
   local conc="$1" out rc=0
-  out="$(SKILLS_CLONE_CONCURRENCY="$conc" npx -y skills@latest update -g 2>&1)" || rc=$?
+  out="$(SKILLS_CLONE_CONCURRENCY="$conc" timeout 300 npx -y skills@latest update -g 2>&1)" || rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '%s\n' "$out" \
       | sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g; s/\r/\n/g' \

@@ -2,7 +2,7 @@
 # run-all.sh — 一次跑完插件里所有测试
 #
 #   plugins/*/tests/*.test.ts    Claude Code Mod 测试，按插件执行
-#   master-plugin/skills/**/*.test.mjs  Node 原生测试
+#   master-plugin/skills/**/*.test.mjs  Node 原生测试（当前仓库无此类文件，保留通用能力）
 #   master-plugin/skills/**/*.test.sh   Shell 行为测试
 #
 # 用法：bash tests/run-all.sh
