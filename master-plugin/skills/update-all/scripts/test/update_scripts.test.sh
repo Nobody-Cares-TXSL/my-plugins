@@ -56,6 +56,43 @@ test_snapshot_uses_bool() {
   fi
 }
 
+# ---------- 1b. 市场模式下按市场分组更新 ----------
+
+# 逐包 update 会让每个包各触发一次市场刷新；市场模式必须先分组。
+# 断言"先刷新市场、再更新包"的顺序存在。
+test_plugins_groups_by_market() {
+  local name="update-plugins.sh 按市场分组刷新"
+  local s="$SCRIPTS_DIR/update-plugins.sh"
+  if grep -q 'claude plugin marketplace update' "$s" \
+     && grep -q 'claude plugin update' "$s" \
+     && grep -q "rpartition('@')" "$s"; then
+    ok "$name"
+  else
+    bad "$name" "缺少市场分组或刷新调用"
+  fi
+}
+
+# 变量名 GROUPS 是 bash 内置的用户组数组，被覆盖后 read 会读到 gid 列表。
+test_plugins_avoids_builtin_var() {
+  local name="update-plugins.sh 不用内置变量 GROUPS"
+  if grep -qE '^\s*GROUPS=' "$SCRIPTS_DIR/update-plugins.sh"; then
+    bad "$name" "覆盖了 bash 内置数组 GROUPS"
+  else
+    ok "$name"
+  fi
+}
+
+# 刷新失败必须报告，不能当成「已是最新」继续。
+test_plugins_reports_refresh_failure() {
+  local name="update-plugins.sh 报告市场刷新失败"
+  local s="$SCRIPTS_DIR/update-plugins.sh"
+  if grep -q '刷新失败' "$s" && grep -q 'failed_markets' "$s"; then
+    ok "$name"
+  else
+    bad "$name" "未报告刷新失败"
+  fi
+}
+
 # ---------- 2. 下载失败保留原文件 ----------
 
 test_download_keeps_existing() {
@@ -264,6 +301,9 @@ echo "--- update-all 脚本测试 ---"
 test_enabled_filter
 test_script_uses_bool
 test_snapshot_uses_bool
+test_plugins_groups_by_market
+test_plugins_avoids_builtin_var
+test_plugins_reports_refresh_failure
 test_download_keeps_existing
 test_discover_is_readonly
 test_zip_sudo

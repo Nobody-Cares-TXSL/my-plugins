@@ -94,6 +94,10 @@ bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/snapshot.sh" before
 bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-plugins.sh"
 ```
 
+按市场分组：先 `claude plugin marketplace update <市场>` 刷新一次目录，再更新该市场下的包。市场模式下同一个市场里有多个插件，逐包 update 会让每个包各触发一次市场刷新。刷新失败的市场会跳过更新并单独列出——拉不到版本号不等于已是最新。
+
+> 市场源为 GitHub 时，Claude Code 用 SSH 克隆。SSH 走 `~/.ssh/config` 里的 `ProxyCommand`（本机走 `ssh.github.com:443`），代理未启动时全部市场刷新都会失败。
+
 #### opencode CLI
 
 ```bash

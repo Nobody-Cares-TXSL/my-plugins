@@ -37,4 +37,22 @@ allowed-tools: Read Edit Write Bash AskUserQuestion
 - Claude Code：`claude plugin marketplace update my-plugins`，然后 `claude plugin update <发布包名>@my-plugins`。
 - Codex：`codex plugin marketplace upgrade my-plugins`，然后 `codex plugin add <发布包名>@my-plugins`。
 
+### 核对落地：看 commit sha，不只看版本号
+
+市场模式下 `claude plugin update` **只按版本号判定**，版本号没变就静默不重装。所以改了代码但漏 bump 版本号时，用户永远拿不到新副本，命令还会报「已是最新」。
+
+刷新后核对 `~/.claude/plugins/installed_plugins.json` 里的 `gitCommitSha`：
+
+```bash
+python3 -c "
+import json
+d = json.load(open('$HOME/.claude/plugins/installed_plugins.json'))
+for k, v in sorted(d['plugins'].items()):
+    if k.endswith('@my-plugins'):
+        print(k, v[0].get('version'), v[0].get('gitCommitSha', '')[:8])
+"
+```
+
+sha 与本次提交的 hash 一致才算落地。不一致说明版本号没 bump 或更新没执行，补 bump 后重新发布。
+
 从插件列表核对目标状态，抽查已加载副本包含改动。需要重开会话时告知用户。汇报改动、提交 hash、推送和刷新状态。
