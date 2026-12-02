@@ -6,6 +6,7 @@
 
 ```text
 plugins/
+├── cc-power/hooks/
 ├── prompts/hooks/
 ├── html-link/hooks/
 ├── prompt-band/hooks/
@@ -32,6 +33,7 @@ plugins/
 
 | 模块 | 注册事件 | 运行范围 | 职责 |
 |---|---|---|---|
+| `cc-power.ts` | `tool.call`、`ui.render` | Claude Code 2.1.334+ 终端 | 折叠、展开和复制工具详情、代码、diff 和长输出，按终端宽度排版 Markdown |
 | `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render`、`ui.close` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
 | `html-link.js` | `ui.render{component=AssistantMessage}`、`session.end` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接；会话结束时清缓存 |
 | `prompt-band.js` | `ui.render{component=AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发、文件差异和提示词库控件 |
@@ -53,6 +55,17 @@ claude --plugin-dir ./plugins
 - `sidebar-clear` 改编自 [上游 sidebar-clear](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/sidebar-clear)，保留 MIT 许可。显式背景、设置面板和变更面板继续使用原背景。已装 `prompts` 时，打开 `/prompts` 可以查看效果。半透明程度由终端自身的不透明度设置决定。
 
 `scripts/trackpad.py` 可作为交互式 Claude 的终端输入转接层。若 zsh 已配置透明调用，平时仍输入 `claude --plugin-dir ./plugins`。打开「文件差异」，把指针放在代码区即可双指横滑。实测 tmux 3.4 会丢失一个横滚方向，双向触摸板操作请在 tmux 外使用。
+
+### cc-power
+
+`cc-power` 是独立的 Claude Code 终端 Mod，可从仓库根目录用 `claude --plugin-dir ./plugins/cc-power` 试用。它沿用终端当前主题、原生权限对话和现有 Powerline。
+
+- 工具行带摘要和耗时，点击箭头查看参数及结果，失败时默认展开。纯读取和搜索的连续调用合并为一行。
+- Shell 显示退出状态，标准输出和标准错误分开。长输出保留前 8 行、后 4 行，提供展开和复制。失败的错误输出默认展示。
+- 代码和 diff 使用 Claude 原生语法高亮与行号，超过 24 行会折叠。复制按钮取原文，diff 也可以只复制新侧。表格按终端列宽对齐，超过 14 行可展开。
+- Mermaid 与显示公式用终端字符绘制，行内公式转成 Unicode。无法绘制的图保留源码。
+
+解析和字符绘制改编自 MIT 许可的 [cc-skin-pro 中的 skins 源码](https://github.com/linxuan-sys/cc-skin-pro/tree/0b0c3ae0f2af5fbf3d2b8802126b1d83bacdcf87/plugins/skins)。版权声明见 [cc-power 的 LICENSE](cc-power/LICENSE) 和随附的 Mermaid 渲染器文件头。
 
 ## 3. prompts：本地提示词库
 
@@ -218,6 +231,7 @@ claude --plugin-dir ./plugins/prompts
 - `plugins/prompt-band/tests/prompt-band.test.ts` 覆盖分段拼接、按钮点击归属、宽度阈值和独立行回退。
 - `plugins/sidebar-clear/tests/sidebar-clear.test.ts` 覆盖第三方插件默认背景、显式背景和宿主内置面板。
 - `plugins/file-diff/tests/file-diff.test.ts` 覆盖行内差异的增删顺序与长行横滑到末尾，以及 Git 状态分组时的未暂存文件、新文件和跨分组文件。
+- `plugins/cc-power/tests/cc-power.test.ts` 覆盖失败详情的展开与关闭、长代码的折叠与复制、表格和公式的识别。
 
 **prompts 目前没有对应的自动化测试文件。** `html-link` 的真实浏览器启动、点击后的桌面表现与 `mdview` 的跨插件顺序，`file-diff` 的真实横滑与终端宽度差异，以及 `prompt-band` 和 `sidebar-clear` 的实际视觉效果仍需手动验收；`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
 

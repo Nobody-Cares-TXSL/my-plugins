@@ -11,6 +11,11 @@
       "source": "./master-plugin"
     },
     {
+      "name": "cc-power",
+      "description": "增强 Claude Code 终端的工具调用、长输出、代码、表格、Mermaid 和公式显示",
+      "source": "./plugins/cc-power"
+    },
+    {
       "name": "prompts",
       "description": "浏览、搜索和填入本地提示词",
       "source": "./plugins/prompts"

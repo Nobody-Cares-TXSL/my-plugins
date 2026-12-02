@@ -37,6 +37,7 @@ Claude Code 中用 `/master-plugin:push` 调用示例技能，Codex 中用 `$pus
 
 | 插件 | 用途 |
 | --- | --- |
+| `cc-power` | 展开工具调用和长输出，在终端显示代码、diff、表格、Mermaid 和公式 |
 | `development-flow` | 从当前草稿派发原生子代理，回交报告并审查实际变更 |
 | `file-diff` | 在终端查看 Git 工作区的行内差异，支持长行横滑 |
 | `html-link` | 将消息里的本地 HTML 路径显示为可点击链接 |
@@ -66,6 +67,7 @@ Claude Code Mod 的配置、行为和测试见 [Mod 说明](plugins/README.md)�
 │   └── skills/
 ├── plugins/                           # Claude Code Mods
 │   ├── README.md
+│   ├── cc-power/
 │   ├── development-flow/
 │   ├── file-diff/
 │   ├── html-link/
