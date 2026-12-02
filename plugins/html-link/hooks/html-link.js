@@ -11,6 +11,8 @@ const MISSING_CACHE_TTL_MS = 1_000
 const cwdOf = new Map()
 // abs path → { kind, checkedAt }；正/负结果均短期缓存，减少流式重绘 IO。
 const statCache = new Map()
+let homeDirectory
+let browserCache
 
 function readLru(map, key) {
   if (!map.has(key)) return undefined
@@ -29,6 +31,8 @@ function writeLru(map, key, value, limit) {
 function clearCaches() {
   cwdOf.clear()
   statCache.clear()
+  homeDirectory = undefined
+  browserCache = undefined
 }
 
 async function isHtmlFile($, abs) {
@@ -97,7 +101,7 @@ const resolveRef = (raw, base, home) => {
   // 非本地 html、带协议（http://…）、跨行，都不算
   if (!HTML.test(p) || /^[a-z][\w+.-]*:/i.test(p) || p.includes('\n')) return null
   // 文件名不能为空或只有扩展名（切分中文时可能剩 ".html"）
-  const name = p.slice(p.lastIndexOf('/') + 1)
+  const name = baseName(p)
   if (name === '' || /^\.html?$/i.test(name)) return null
   if (p === '~' || p.startsWith('~/')) p = home + p.slice(1)
   else if (!p.startsWith('/')) p = base + '/' + p
@@ -122,59 +126,48 @@ const refOf = (href) => {
   }
 }
 
-// 裸路径被中文紧邻时的起点候选。
-// token 以 ASCII 开头（"23-张截图.html"）→ 整段就是路径，中文在文件名里，不切。
-// token 以中文开头（"见index.html"）→ 先试中文之后的转折处，再兜底整段
-// （"中文文件.html" 这种文件名本身以中文开头的情况）。
-const starts = (bare) => {
-  if (/^[\w/.-]/.test(bare)) return [0]
-  const out = []
-  for (let i = 1; i < bare.length; i++) {
-    if (bare.charCodeAt(i - 1) > 0x7f && /[\w/.-]/.test(bare[i])) out.push(i)
+function bareRef(bare, base, home) {
+  // 中文紧贴路径时，先试非 ASCII 到路径字符的转折处，再试整段。
+  if (!/^[\w/.-]/.test(bare)) {
+    for (const boundary of bare.matchAll(/[^\x00-\x7f](?=[\w/.-])/g)) {
+      const ref = resolveRef(bare.slice(boundary.index + 1), base, home)
+      if (ref) return ref
+    }
   }
-  out.push(0)
-  return out
+  return resolveRef(bare, base, home)
 }
 
-// 把每一处 link 回调认得（返回 href）的引用改写成 markdown 链接；代码围栏不动。
-// 回调签名 (raw, kind) => href | null，kind 为 'code' | 'link' | 'bare'。
-const linkify = (text, link, mark = '') => {
-  let fence = null
-  return text
-    .split('\n')
-    .map((line) => {
-      const f = FENCE.exec(line)?.[1]
-      if (fence) {
-        if (f && f[0] === fence[0] && f.length >= fence.length) fence = null
-        return line
-      }
-      if (f) {
-        fence = f
-        return line
-      }
-      return line.replace(TOKEN, (m, _ticks, code, bang, label, target, url, bare) => {
-        if (code !== undefined) {
-          const h = link(code, 'code')
-          return h ? `[${m}${mark}](${h})` : m
-        }
-        if (target !== undefined && !bang) {
-          const h = link(target, 'link')
-          return h ? `[${label}${mark}](${h})` : m
-        }
-        if (url !== undefined) {
-          const h = link(url, 'url')
-          return h ? `[${url}${mark}](${h})` : m
-        }
-        if (bare !== undefined) {
-          for (const i of starts(bare)) {
-            const h = link(bare.slice(i), 'bare')
-            if (h) return `${bare.slice(0, i)}[${bare.slice(i)}${mark}](${h})`
-          }
-        }
-        return m
-      })
-    })
-    .join('\n')
+function collectPaths(text, base, home) {
+  let fence
+  const paths = new Set()
+  for (const line of text.split('\n')) {
+    const marker = FENCE.exec(line)?.[1]
+    if (fence || marker) {
+      if (!fence) fence = marker
+      else if (marker?.[0] === fence[0] && marker.length >= fence.length) fence = undefined
+      continue
+    }
+    for (const [, , code, image, , target, url, bare] of line.matchAll(TOKEN)) {
+      const raw = code ?? (image ? undefined : target) ?? url
+      const ref = bare === undefined ? (raw && resolveRef(raw, base, home)) : bareRef(bare, base, home)
+      if (ref) paths.add(ref.abs)
+      if (paths.size === MAX_LINKS) return [...paths]
+    }
+  }
+  return [...paths]
+}
+
+async function messageCwd($, requestId) {
+  if (requestId == null) return $.session.cwd()
+  const cached = readLru(cwdOf, requestId)
+  if (cached !== undefined) return cached
+  const cwd = await $.session.cwd()
+  writeLru(cwdOf, requestId, cwd, MAX_CWD_ENTRIES)
+  return cwd
+}
+
+async function homeOf($) {
+  return homeDirectory ??= (await $.env.get('HOME')) ?? ''
 }
 
 // ---- hook 注册 ----
@@ -192,57 +185,25 @@ export function register(on) {
     const text = e.props.text
     if (!text || !MAYBE_HTML.test(text)) return next(e)
 
-    let base
-    if (e.requestId != null) {
-      const cachedCwd = readLru(cwdOf, e.requestId)
-      if (cachedCwd !== undefined) {
-        base = cachedCwd
-      } else {
-        base = await $.session.cwd()
-        writeLru(cwdOf, e.requestId, base, MAX_CWD_ENTRIES)
-      }
-    } else {
-      base = await $.session.cwd()
-    }
-    const home = (await $.env.get('HOME')) ?? ''
+    const [base, home] = await Promise.all([messageCwd($, e.requestId), homeOf($)])
+    const paths = collectPaths(text, base, home)
+    const checked = await Promise.all(paths.map(async abs => await isHtmlFile($, abs) ? abs : null))
+    const live = checked.filter(Boolean)
+    if (!live.length) return next(e)
 
-    // 收集候选：回调返回 href 而非 null，linkify 才会在第一个成立的候选起点停下
-    // （"见index.html" 若返回 null，会继续试整体的"见index.html"，多算一个不存在的文件）。
-    // 按绝对路径去重：同一文件的不同锚点只保留一个，不同目录下的同名文件必须分别保留。
-    const found = []
-    const paths = new Set()
-    linkify(text, (raw) => {
-      const ref = resolveRef(raw, base, home)
-      if (!ref) return null
-      const h = hrefOf({ abs: ref.abs, frag: '' }) // 去掉锚点：同一文件的 #a 与 #b 算一个
-      if (paths.has(ref.abs)) return h
-      if (found.length >= MAX_LINKS) return null
-      paths.add(ref.abs)
-      found.push({ abs: ref.abs, href: h })
-      return h
-    })
-    if (found.length === 0) return next(e)
-
-    // 正向结果缓存 30 秒，负向结果缓存 1 秒；缓存有容量上限，点击时仍会重新 stat。
-    const live = []
-    for (const file of found) {
-      if (await isHtmlFile($, file.abs)) live.push(file)
-    }
-    if (live.length === 0) return next(e)
-
-    // 默认只显示文件名；同名文件改为显示相对 cwd 的路径（cwd 之外显示绝对路径）。
+    // 同名文件显示相对 cwd 的路径；cwd 之外显示绝对路径。
     const nameCounts = new Map()
-    for (const file of live) {
-      const name = baseName(file.abs)
+    for (const abs of live) {
+      const name = baseName(abs)
       nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1)
     }
-    const labels = live.map((file) => {
-      const name = baseName(file.abs)
+    const prefix = base.endsWith('/') ? base : base + '/'
+    const labels = live.map(abs => {
+      const name = baseName(abs)
       if (nameCounts.get(name) === 1) return name
-      const prefix = base.endsWith('/') ? base : base + '/'
-      return file.abs.startsWith(prefix) ? file.abs.slice(prefix.length) : file.abs
+      return abs.startsWith(prefix) ? abs.slice(prefix.length) : abs
     })
-    const hrefs = live.map((file) => file.href)
+    const hrefs = live.map(abs => hrefOf({ abs, frag: '' }))
 
     // 先拿下一层（引擎 + mdview）的结果，再在其下追加一行
     const rest = await next(e)
@@ -287,8 +248,10 @@ function desktopExec(text) {
 // 不是 text/html 的文件关联——后者会被桌面的「打开方式→设为默认」改掉
 // （2026-10-28 就曾被 ZCode 抢走，点击 .html 进了编辑器），前者没人会去动。
 async function webBrowserArgv($) {
-  const home = (await $.env.get('HOME')) ?? ''
-  const run = await $.process.run(['xdg-settings', 'get', 'default-web-browser'], { timeoutMs: 3_000 }).catch(() => null)
+  const [home, run] = await Promise.all([
+    homeOf($),
+    $.process.run(['xdg-settings', 'get', 'default-web-browser'], { timeoutMs: 3_000 }).catch(() => null),
+  ])
   if (!run || run.exitCode !== 0) return null
   const desktop = String(run.stdout ?? '').trim()
   if (!/^[A-Za-z0-9._+@-]+\.desktop$/.test(desktop)) return null
@@ -298,13 +261,15 @@ async function webBrowserArgv($) {
     '/usr/local/share/applications',
     '/var/lib/flatpak/exports/share/applications',
   ]
-  for (const dir of dirs) {
-    const text = await $.fs.read(`${dir}/${desktop}`).catch(() => null)
-    if (typeof text !== 'string') continue
-    const argv = desktopExec(text)
-    if (argv) return argv
-  }
-  return null
+  const entries = await Promise.all(dirs.map(dir => $.fs.read(`${dir}/${desktop}`).catch(() => null)))
+  return entries.map(text => typeof text === 'string' ? desktopExec(text) : null).find(Boolean) ?? null
+}
+
+async function defaultBrowser($) {
+  if (browserCache && Date.now() < browserCache.until) return browserCache.argv
+  const argv = await webBrowserArgv($)
+  browserCache = { argv, until: Date.now() + FILE_CACHE_TTL_MS }
+  return argv
 }
 
 async function openHtml($, href) {
@@ -315,9 +280,10 @@ async function openHtml($, href) {
     $.ui.toast(`html-link: 文件不存在 ${ref.abs}`)
     return
   }
-  const browser = (await $.env.get('OS')) === 'Windows_NT' ? null : await webBrowserArgv($)
+  const windows = (await $.env.get('OS')) === 'Windows_NT'
+  const browser = windows ? null : await defaultBrowser($)
   const tries =
-    (await $.env.get('OS')) === 'Windows_NT'
+    windows
       ? [['cmd', '/c', 'start', '', ref.abs]]
       : [
           // 首选浏览器直开（file:// URL，不经 mime 默认）；查不到浏览器才回退 xdg-open/open

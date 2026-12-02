@@ -1,6 +1,6 @@
 {
   "name": "file-diff",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "在 Claude Code 终端横向滚动查看 Git 工作区差异",
   "author": {
     "name": "Nobody-Cares-TXSL"

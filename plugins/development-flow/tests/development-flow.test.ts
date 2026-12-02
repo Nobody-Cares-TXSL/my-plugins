@@ -192,6 +192,7 @@ test('原生启动确认后关闭重复派发，强制探索只读，并按代�
           const indexed = `1 M. N... 100644 100644 100644 abc ${fileVersion} staged.txt\0`
           return { exitCode: 0, stdout: before + indexed + (fileVersion === 'b' ? '? new file\nname.ts\0' : '') }
         }
+        if (args.includes('hash-object')) return { exitCode: 0, stdout: fileVersion.repeat(40) + '\n' }
         const hash = args.at(-1) === './edited.txt' ? fileVersion : 'c'
         return { exitCode: 1, stdout: `new file mode 100644\nindex 0000..${hash}\n`, stderr: '' }
       },
@@ -218,7 +219,9 @@ test('原生启动确认后关闭重复派发，强制探索只读，并按代�
     },
   }
   registerFlow((event: string, matcher: unknown, handler?: (...args: any[]) => any) => {
-    hooks.set(event, handler ?? (matcher as (...args: any[]) => any))
+    if (event !== 'ui.render' || (matcher as { component?: string }).component === 'AbovePrompt') {
+      hooks.set(event, handler ?? (matcher as (...args: any[]) => any))
+    }
     return { catch: (fallback: (...args: any[]) => any) => hooks.set(`${event}.catch`, fallback) }
   })
   await hooks.get('ui.render')!($, { surface: 'terminal', props: BAND }, () => undefined)

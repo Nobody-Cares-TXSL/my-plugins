@@ -1,4 +1,4 @@
-// Split-row pairing and terminal width ranges adapted from cc-split-diff-view (MIT).
+// Terminal width ranges adapted from cc-split-diff-view (MIT).
 const WIDE = /[\u1100-\u115f\u2329\u232a\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{1f200}-\u{1faff}\u{20000}-\u{3fffd}]/u
 const ZERO_WIDTH = /^[\p{Mark}\u200d]+$/u
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
@@ -20,86 +20,57 @@ export function displayName(path) {
   return path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�')
 }
 
-function cell(number, text, mark) {
-  const source = text.replace(/\r$/, '').replace(/\t/g, '    ')
-    .replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, '�')
-  return { number, source, mark, width: displayWidth(source) }
-}
-
 export function parseDiff(patch) {
-  const split = [], inline = []
+  const rows = []
   let oldLine, newLine
-  let removed = [], added = []
   let width = 0, lastNumber = 0
-  function flush() {
-    for (let i = 0; i < Math.max(removed.length, added.length); i++) {
-      split.push([removed[i], added[i]])
-    }
-    removed = []
-    added = []
-  }
   for (const line of patch.split('\n')) {
     const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
     if (header) {
-      flush()
       oldLine = Number(header[1])
       newLine = Number(header[2])
-      const label = '── ' + header[0]
-      split.push(label)
-      inline.push(label)
+      rows.push('── ' + header[0])
       continue
     }
     if (oldLine === undefined) continue
     const mark = line[0]
     if (mark === '\\') {
-      flush()
-      const label = '⏎ 无行尾换行'
-      split.push(label)
-      inline.push(label)
+      rows.push('⏎ 无行尾换行')
       continue
     }
     if (mark !== ' ' && mark !== '-' && mark !== '+') {
-      flush()
       oldLine = undefined
       continue
     }
-    const left = mark === '+' ? undefined : cell(oldLine++, line.slice(1), mark)
-    const right = mark === '-' ? undefined : cell(newLine++, line.slice(1), mark)
-    inline.push([left, right])
-    if (mark === '-') removed.push(left)
-    else if (mark === '+') added.push(right)
-    else {
-      flush()
-      split.push([left, right])
-    }
-    width = Math.max(width, (left ?? right).width)
-    lastNumber = Math.max(lastNumber, left?.number ?? 0, right?.number ?? 0)
+    const source = line.slice(1).replace(/\r$/, '').replace(/\t/g, '    ')
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, '�')
+    const oldNumber = mark === '+' ? null : oldLine++
+    const newNumber = mark === '-' ? null : newLine++
+    const columns = displayWidth(source)
+    rows.push({ oldNumber, newNumber, source, mark, columns })
+    width = Math.max(width, columns)
+    lastNumber = Math.max(lastNumber, oldNumber ?? 0, newNumber ?? 0)
   }
-  flush()
-  return { split, inline, width, digits: String(lastNumber).length }
+  return { rows, width, digits: String(lastNumber).length }
 }
 
-// shortcut: over-budget source is highlighted in windows, until the native Code API supports a viewport.
-export function codeWindow({ source, width }, offset, columns, sourceLimit) {
-  if (offset >= width) return { source: '', width: 0, left: 0 }
-  if (source.length <= sourceLimit) return { source, width, left: -offset }
-  const start = Math.max(0, offset - 256)
-  const end = offset + columns + 8
-  if (ASCII.test(source)) {
-    const text = source.slice(start, end)
-    return { source: text, width: text.length, left: start - offset }
-  }
-  let column = 0, first = 0, text = ''
+export function codeWindow({ source, columns: width }, offset, columns) {
+  if (offset >= width) return ''
+  if (offset === 0 && width <= columns) return source
+  if (ASCII.test(source)) return source.slice(offset, offset + columns)
+  const end = offset + columns
+  let column = 0, text = ''
   for (const { segment } of graphemes.segment(source)) {
     const next = column + cells(segment)
-    if (next > start) {
-      if (!text) first = column
-      text += segment
+    const visible = Math.min(end, next) - Math.max(offset, column)
+    if (visible > 0) {
+      // Fill the visible half of a wide character with a space.
+      text += column >= offset && next <= end ? segment : ' '.repeat(visible)
     }
+    if (next >= end) break
     column = next
-    if (column >= end) break
   }
-  return { source: text, width: column - first, left: first - offset }
+  return text
 }
 
 export function isRelativePath(path) {

@@ -49,14 +49,12 @@ test('三档优化按钮始终可见，未点击不调用模型', async ($, on) 
   await ui.unmount()
 })
 
-test('Powerline 保留分段，并通过通知反馈优化和草稿变动', {
+test('Powerline 控件仍可优化和还原，并通过通知反馈草稿变动', {
   plugins: [{
     name: 'prompt-band',
     register(on) {
-      on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-        const previous = await next(e)
-        return $.ui.resolve(e).Box({ children: previous ? [previous] : [] })
-      })
+      on('ui.render', { component: 'AbovePrompt' }, $ =>
+        $.ui.render({ plugin: 'prompt-optimize', component: 'powerlineSegments', props: {} }))
     },
   }],
 }, async ($, on) => {
@@ -76,8 +74,6 @@ test('Powerline 保留分段，并通过通知反馈优化和草稿变动', {
   expect(drawing).toContain('"backgroundColor":"#f9e2af"')
   expect(drawing).toContain('"backgroundColor":"#f38ba8"')
   expect(drawing).toContain('"color":"#11111b"')
-  expect(drawing).toContain('\ue0b6')
-  expect((await ui.find({ key: 'powerline-strip' }))?.text.endsWith('\ue0b4')).toBe(true)
   await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-medium' })
   expect(draft.text).toBe(optimized)
   expect(toasts).toContain('medium优化中…（最多 14 秒）')
@@ -90,7 +86,6 @@ test('Powerline 保留分段，并通过通知反馈优化和草稿变动', {
   await $.prompt.change({ text, cursor: text.length, origin: { kind: 'engine' } })
   expect(toasts).toContain('草稿已更新 · 可再次优化')
   expect(await ui.find({ key: 'powerline-restore-draft' })).toBeUndefined()
-  expect((await ui.find({ key: 'powerline-strip' }))?.text.endsWith('\ue0b4')).toBe(true)
   await ui.unmount()
 })
 

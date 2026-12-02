@@ -3,12 +3,13 @@ const PANE = 'prompt-library'
 const META_FILES = ['claude.md', 'agents.md', 'readme.md']
 
 // 这些值只用于当前面板；重新打开命令时从磁盘加载，不保存用户数据。
-let prompts = []
-let directory = ''
+const READ_BATCH = 16
+const emptyLibrary = () => ({ directory: '', prompts: [], folders: [''], problem: '' })
+const pathOf = (directory, file) => (directory === '/' ? '/' : directory + '/') + file
+
+let library = emptyLibrary()
 let query = ''
 let selected = ''
-let problem = ''
-let folders = ['']
 let folder = ''
 let notice = ''
 
@@ -23,46 +24,46 @@ function extractFrontmatter(text) {
   return null
 }
 
-async function readDirectory($, relativeDirectory, errors) {
-  const prefix = relativeDirectory ? relativeDirectory + '/' : ''
-  const path = directory.replace(/\/$/, '') + '/' + relativeDirectory
+async function listPrompts($, root, relative, folders, files, errors) {
   let entries
   try {
-    entries = await $.fs.list(path)
+    entries = await $.fs.list(relative ? pathOf(root, relative) : root)
   } catch (error) {
-    errors.push((relativeDirectory || directory) + '：' + error.message)
+    errors.push((relative || root) + '：' + error.message)
     return
   }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    const file = prefix + entry.name
     if (entry.isLink) continue
+    const file = relative ? relative + '/' + entry.name : entry.name
     if (entry.kind === 'dir') {
       folders.push(file)
-      await readDirectory($, file, errors)
-    } else if (entry.kind === 'file' && /\.md$/i.test(entry.name)) {
-      if (META_FILES.includes(entry.name.toLowerCase())) continue
-      try {
-        const text = await $.fs.read(directory.replace(/\/$/, '') + '/' + file)
-        if (!text.trim()) continue
-        const heading = text.match(/^#\s+(.+)$/m)
-        prompts.push({
-          name: heading ? heading[1].trim() : entry.name.replace(/\.md$/i, ''),
-          file, folder: relativeDirectory, text, frontmatter: extractFrontmatter(text),
-        })
-      } catch (error) {
-        errors.push(file + '：' + error.message)
-      }
+      await listPrompts($, root, file, folders, files, errors)
+    } else if (entry.kind === 'file' && /\.md$/i.test(entry.name) && !META_FILES.includes(entry.name.toLowerCase())) {
+      files.push({ file, folder: relative, name: entry.name.replace(/\.md$/i, '') })
     }
   }
 }
 
+async function readPrompt($, root, entry) {
+  try {
+    const text = await $.fs.read(pathOf(root, entry.file))
+    if (!text.trim()) return {}
+    const name = text.match(/^#\s+(.+)$/m)?.[1].trim() ?? entry.name
+    return { prompt: {
+      ...entry, name, text, frontmatter: extractFrontmatter(text),
+      search: (name + '\n' + entry.file + '\n' + text).toLowerCase(),
+    } }
+  } catch (error) {
+    return { error: entry.file + '：' + error.message }
+  }
+}
+
 async function loadLibrary($, configuredDirectory) {
-  prompts = []
-  folders = ['']
-  problem = ''
+  const loading = emptyLibrary()
+  library = loading
   notice = ''
   try {
-    directory = configuredDirectory.trim()
+    let directory = configuredDirectory.trim()
     if (directory.startsWith('~/')) {
       const home = await $.env.get('HOME')
       if (!home) throw new Error('无法读取 HOME，请将 Prompt 库目录配置为绝对路径。')
@@ -71,25 +72,33 @@ async function loadLibrary($, configuredDirectory) {
     if (!directory.startsWith('/')) {
       throw new Error('请将 Prompt 库目录配置为绝对路径，或使用 ~/ 开头的路径。')
     }
-    directory = directory.replace(/\/+$/, '') || '/'
-    if (!await $.fs.exists(directory)) {
-      throw new Error('目录不存在：' + directory + '。请创建目录并放入 Markdown 提示词。')
+    loading.directory = directory.replace(/\/+$/, '') || '/'
+    if (!await $.fs.exists(loading.directory)) {
+      throw new Error('目录不存在：' + loading.directory + '。请创建目录并放入 Markdown 提示词。')
     }
+    const files = []
     const errors = []
-    await readDirectory($, '', errors)
-    problem = errors.join('\n')
+    await listPrompts($, loading.directory, '', loading.folders, files, errors)
+    for (let i = 0; i < files.length && library === loading; i += READ_BATCH) {
+      const results = await Promise.all(files.slice(i, i + READ_BATCH).map(entry => readPrompt($, loading.directory, entry)))
+      for (const { prompt, error } of results) {
+        if (prompt) loading.prompts.push(prompt)
+        if (error) errors.push(error)
+      }
+    }
+    loading.problem = errors.join('\n')
   } catch (error) {
-    problem = error.message
+    loading.problem = error.message
   }
-  if (!folders.includes(folder)) folder = ''
+  if (library !== loading) return false
+  if (!loading.folders.includes(folder)) folder = ''
   $.ui.invalidate('ui.render')
+  return true
 }
 
 function matchingPrompts() {
   const keyword = query.trim().toLowerCase()
-  return prompts.filter(prompt =>
-    keyword ? (prompt.name + '\n' + prompt.file + '\n' + prompt.text).toLowerCase().includes(keyword)
-      : prompt.folder === folder)
+  return library.prompts.filter(prompt => keyword ? prompt.search.includes(keyword) : prompt.folder === folder)
 }
 
 async function fillText($, text, done, mode) {
@@ -106,8 +115,26 @@ async function fillText($, text, done, mode) {
   }
 }
 
-// 提示词文件的绝对路径：库目录通常在项目之外，相对路径用不上
-const pathOf = (prompt) => directory.replace(/\/$/, '') + '/' + prompt.file
+async function openLibrary($, configuredDirectory, args = '') {
+  query = args.trim()
+  selected = ''
+  folder = ''
+  if (!await loadLibrary($, configuredDirectory)) return {}
+  const loaded = library
+  const surfaces = await $.session.surfaces()
+  if (library !== loaded) return {}
+  const { prompts, problem, directory } = loaded
+  if (!surfaces.includes('terminal') && !surfaces.includes('desktop')) {
+    const names = (query ? matchingPrompts() : prompts).map(prompt => '- ' + prompt.name + ' (' + prompt.file + ')')
+    library = emptyLibrary()
+    return { text: [problem, 'Prompt 库：' + directory, ...names,
+      '请在 Claude Code 终端或 Desktop 中使用 /prompts 打开面板并填入输入框。',
+    ].filter(Boolean).join('\n') }
+  }
+  const pane = await $.ui.open({ id: PANE, title: 'Prompt Library', focus: true, closeOnEscape: true })
+  if (!pane.isPlaced && library === loaded) library = emptyLibrary()
+  return {}
+}
 
 export function register(on, options) {
   const configuredDirectory = options.promptsDirectory || '~/.claude/prompts'
@@ -122,20 +149,25 @@ export function register(on, options) {
     return next(e)
   })
 
-  on('command.run', { command: 'prompts' }, async ($, e) => {
-    query = (e.args || '').trim()
-    selected = ''
-    folder = ''
-    await loadLibrary($, configuredDirectory)
-    const surfaces = await $.session.surfaces()
-    if (!surfaces.includes('terminal') && !surfaces.includes('desktop')) {
-      const names = (query ? matchingPrompts() : prompts).map(prompt => '- ' + prompt.name + ' (' + prompt.file + ')')
-      return { text: [problem, 'Prompt 库：' + directory, ...names,
-        '请在 Claude Code 终端或 Desktop 中使用 /prompts 打开面板并填入输入框。',
-      ].filter(Boolean).join('\n') }
-    }
-    await $.ui.open({ id: PANE, title: 'Prompt Library', focus: true, closeOnEscape: true })
-    return {}
+  on('command.run', { command: 'prompts' }, ($, e) => openLibrary($, configuredDirectory, e.args || ''))
+
+  on('ui.render', { component: 'powerlineSegments', plugin: 'prompts', surface: 'terminal' }, ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const color = '#89dceb'
+    return Box({ children: [
+      Box({ backgroundColor: color, children: [
+        Button({ key: 'open-prompts', label: 'prompts', plain: true, onPress: () => openLibrary($, configuredDirectory), children: [
+          Text({ color: '#11111b', backgroundColor: color, bold: true, children: [' \ueb8a prompts '] }),
+        ] }),
+      ] }),
+    ] })
+  })
+
+  on('ui.close', { id: PANE }, async ($, e, next) => {
+    const closing = library
+    const result = await next(e)
+    if (!result?.deny && library === closing) library = emptyLibrary()
+    return result
   })
 
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
@@ -143,6 +175,8 @@ export function register(on, options) {
       return next(e)
     }
     const { Box, Text, Input, Code, Button } = $.ui.resolve(e)
+    const { prompts, folders, directory, problem } = library
+    const search = value => { query = value; $.ui.invalidate('ui.render') }
     const matches = matchingPrompts()
     const current = matches.find(prompt => prompt.file === selected) || matches[0]
     const childFolders = folders.filter(path => path &&
@@ -154,8 +188,7 @@ export function register(on, options) {
       Input({
         key: 'search', label: '搜索', placeholder: '名称、文件名或内容',
         value: query, autoFocus: true, submitLabel: '搜索',
-        onInput: value => { query = value; $.ui.invalidate('ui.render') },
-        onSubmit: value => { query = value; $.ui.invalidate('ui.render') },
+        onInput: search, onSubmit: search,
       }),
       problem && Text({ color: 'yellow', children: [problem] }),
       notice && Text({ color: 'green', children: [notice] }),
@@ -188,10 +221,9 @@ export function register(on, options) {
           ? Code({ source: current.frontmatter, language: 'yaml' })
           : Text({ dimColor: true, children: ['frontmatter 为空。'] })),
       current && Box({ gap: 1, children: [
-        Button({ key: 'insert', onPress: () => fillText($, current.text, '已填入：' + current.name, 'insert'), children: ['插入光标处'] }),
-        Button({ key: 'append', onPress: () => fillText($, current.text, '已填入：' + current.name, 'append'), children: ['追加到末尾'] }),
-        Button({ key: 'replace', onPress: () => fillText($, current.text, '已填入：' + current.name, 'replace'), children: ['替换输入内容'] }),
-        Button({ key: 'path', onPress: () => fillText($, pathOf(current), '已插入路径：' + current.file, 'insert'), children: ['插入文件路径'] }),
+        ...[['insert', '插入光标处'], ['append', '追加到末尾'], ['replace', '替换输入内容']].map(([mode, label]) =>
+          Button({ key: mode, onPress: () => fillText($, current.text, '已填入：' + current.name, mode), children: [label] })),
+        Button({ key: 'path', onPress: () => fillText($, pathOf(directory, current.file), '已插入路径：' + current.file, 'insert'), children: ['插入文件路径'] }),
       ] }),
       Box({ gap: 1, children: [
         Button({ key: 'refresh', onPress: () => loadLibrary($, configuredDirectory), children: ['刷新'] }),

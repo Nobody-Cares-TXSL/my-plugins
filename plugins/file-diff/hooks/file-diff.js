@@ -1,12 +1,11 @@
-import { codeWindow, displayName, loadPatch, parseDiff, parseStatus } from './diff.js'
+import { displayName, loadPatch, parseDiff, parseStatus } from './diff.js'
+import { drawRows } from './diff-view.js'
 
 const PANE = 'file-diff'
 const BAND_COLOR = '#c7acec'
-const BAND_WIDTH = 64
 const FILE_LIST_ROW = 2
 const clamp = (value, max) => Math.max(0, Math.min(value, max))
 const FILTERS = [['all', '全部'], ['unstaged', '未暂存'], ['staged', '已暂存'], ['isUntracked', '未跟踪']]
-const DIFF_COLORS = { '+': ['success', 'diffAdded'], '-': ['error', 'diffRemoved'] }
 
 let copy
 let files = []
@@ -15,11 +14,12 @@ let selected
 let filter = 'all'
 let trackpad = false
 let x = 0, y = 0, fileStart = 0
+let fileRevision = 0, scrollRevision = 0
 let frame = { xMax: 0, yMax: 0, rows: 1 }
 let listWindow = { rows: 0, max: 0 }
 
 async function selectFile($, file) {
-  const view = { file, message: '正在读取差异…' }
+  const view = { file, revision: ++fileRevision, message: '正在读取差异…' }
   selected = view
   x = y = 0
   $.ui.invalidate('ui.render')
@@ -75,8 +75,12 @@ async function open($) {
 }
 
 function scroll($, nextX, nextY) {
-  x = clamp(nextX, frame.xMax)
-  y = clamp(nextY, frame.yMax)
+  const column = clamp(nextX, frame.xMax)
+  const row = clamp(nextY, frame.yMax)
+  if (column === x && row === y) return
+  if (column !== x) scrollRevision++
+  x = column
+  y = row
   $.ui.invalidate('ui.render')
 }
 
@@ -87,31 +91,11 @@ function scrollFiles($, by) {
   $.ui.invalidate('ui.render')
 }
 
-function drawCell(kit, width, item, gutter, offset, path, sourceLimit) {
-  const { Box, Code, Text } = kit
-  const room = Math.max(1, width - gutter.length)
-  const window = item && codeWindow(item, offset, room, sourceLimit)
-  const [color, fill] = DIFF_COLORS[item?.mark] ?? []
-  const backgroundColor = filter === 'unstaged' ? fill : undefined
-  return Box({ width, height: 1, flexDirection: 'row', backgroundColor, children: [
-    Text({ color: backgroundColor ? undefined : color, dimColor: !color, children: [gutter] }),
-    Box({ width: room, height: 1, overflow: 'hidden', children: window?.source ? [
-      Box({ position: 'absolute', left: window.left, top: 0, width: window.width + 1, children: [
-        Code({ source: window.source, path, wrap: 'truncate-end' }),
-      ] }),
-    ] : [] }),
-  ] })
-}
-
 function drawDiff(kit, diff, columns, height, path) {
   const { Box, Text, Client } = kit
-  const split = columns >= 66
-  const rows = split ? diff.split : diff.inline
-  const left = split ? Math.floor((columns - 1) / 2) : columns
-  const right = columns - left - 1
-  const digits = diff.digits
+  const { rows, digits } = diff
   const visible = Math.min(32, Math.max(1, height - 1))
-  const codeColumns = Math.max(1, left - (split ? digits : 2 * digits + 1) - 3)
+  const codeColumns = Math.max(1, columns - 2 * digits - 4)
   frame = {
     rows: visible,
     xMax: Math.max(0, diff.width - codeColumns),
@@ -120,33 +104,19 @@ function drawDiff(kit, diff, columns, height, path) {
   const offset = clamp(x, frame.xMax)
   const top = clamp(y, frame.yMax)
   const showing = rows.slice(top, top + visible)
-  const sourceSize = showing.reduce((total, row) => typeof row === 'string' ? total
-    : total + (row[1]?.source.length ?? 0) + (split || !row[1] ? row[0]?.source.length ?? 0 : 0), 0)
-  const sourceLimit = sourceSize <= 48_000 ? sourceSize : Math.floor(48_000 / (visible * (split ? 2 : 1)))
-  const number = line => String(line?.number ?? '').padStart(digits)
-  const gutter = line => number(line) + ' ' + (line?.mark ?? ' ') + ' '
+  const view = { rows: showing, columns, codeColumns, digits, path, unstaged: filter === 'unstaged' }
+  // shortcut: render oversized diffs in the host to keep Client props under the SDK limit.
+  const local = frame.xMax > 0 && JSON.stringify(view).length <= 48_000
+  const client = frame.xMax > 0 && Client({
+    key: 'diff-drag', module: './drag.js', width: columns, height: showing.length,
+    props: { offset, max: frame.xMax, trackpad, fileRevision: selected.revision, scrollRevision, view: local ? view : null },
+  })
   const base = filter === 'unstaged' ? '索引 → 工作区' : filter === 'staged' ? 'HEAD → 索引' : 'HEAD → 工作区'
   return [
-    Box({ flexDirection: 'row', children: [
-      Box({ width: left, children: [Text({ dimColor: true, children: [split ? '旧版 ' + base.split(' → ')[0] : '行内差异 · ' + base] })] }),
-      split && Text({ dimColor: true, children: ['│ 新版 ' + base.split(' → ')[1]] }),
-    ] }),
+    Text({ dimColor: true, children: ['行内差异 · ' + base] }),
     Box({ flexDirection: 'column', width: columns, height: showing.length, children: [
-      ...showing.map(row => {
-        if (typeof row === 'string') return Text({ dimColor: true, wrap: 'truncate-end', children: [row] })
-        const [oldLine, newLine] = row
-        if (!split) return drawCell(kit, left, newLine ?? oldLine,
-          number(oldLine) + ' ' + gutter(newLine ?? { mark: oldLine?.mark }), offset, path, sourceLimit)
-        return Box({ flexDirection: 'row', children: [
-          drawCell(kit, left, oldLine, gutter(oldLine), offset, path, sourceLimit),
-          Text({ dimColor: true, children: ['│'] }),
-          drawCell(kit, right, newLine, gutter(newLine), offset, path, sourceLimit),
-        ] })
-      }),
-      frame.xMax > 0 && Box({ position: 'absolute', top: 0, left: 0, width: columns, height: showing.length, children: [
-        Client({ key: 'diff-drag', module: './drag.js', width: columns, height: showing.length,
-          props: { offset, max: frame.xMax, trackpad } }),
-      ] }),
+      ...(local ? [client] : drawRows(kit, view, offset)),
+      !local && client && Box({ position: 'absolute', top: 0, left: 0, width: columns, height: showing.length, children: [client] }),
     ].filter(Boolean) }),
   ]
 }
@@ -162,30 +132,21 @@ export function register(on) {
     await open($)
     return {}
   })
-  on('ui.render', { component: 'AbovePrompt', plugin: [PANE, 'prompt-band'] }, async ($, e, next) => {
-    const band = e.plugin === 'prompt-band'
-    if (e.surface !== 'terminal' || e.props.isWorking || e.props.hasSurvey || e.props.view.agentId
-      || (band && e.props.bodyColumns < BAND_WIDTH)) return next(e)
+  on('ui.render', { component: 'AbovePrompt', plugin: PANE, surface: 'terminal' }, async ($, e, next) => {
+    if (e.props.isWorking || e.props.hasSurvey || e.props.view.agentId) return next(e)
     const previous = await next(e)
+    const { Box, Button } = $.ui.resolve(e)
+    const button = Button({ key: 'open-file-diff', label: 'diff', onPress: () => open($) })
+    return Box({ flexDirection: 'column', children: [previous, button] })
+  })
+  on('ui.render', { component: 'powerlineSegments', plugin: 'file-diff', surface: 'terminal' }, ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
-    const button = Button({ key: 'open-file-diff', label: '文件差异', onPress: () => open($),
-      ...(band ? { plain: true, children: [
-        Text({ color: '#11111b', backgroundColor: BAND_COLOR, bold: true, children: [' \uf440 差异 '] }),
-      ] } : {}),
-    })
-    if (!band) return Box({ flexDirection: 'column', children: [previous, button] })
-
-    const joining = previous?.props?.key === 'powerline-strip'
-    const first = joining ? { ...previous, children: previous.children.slice(0, -1) } : previous
-    return Box({ key: 'powerline-strip', flexDirection: 'row', flexWrap: 'nowrap', children: [
-      first,
-      Text({
-        color: joining ? previous.children.at(-1).props.color : BAND_COLOR,
-        backgroundColor: joining ? BAND_COLOR : undefined,
-        children: [joining ? '\ue0b0' : '\ue0b6'],
-      }),
-      Box({ key: 'powerline-file-diff', children: [button] }),
-      Text({ color: BAND_COLOR, children: ['\ue0b4'] }),
+    return Box({ children: [
+      Box({ backgroundColor: BAND_COLOR, children: [
+        Button({ key: 'open-file-diff', label: 'diff', onPress: () => open($), plain: true, children: [
+          Text({ color: '#11111b', backgroundColor: BAND_COLOR, bold: true, children: [' \uf440 diff '] }),
+        ] }),
+      ] }),
     ] })
   })
 
@@ -208,9 +169,15 @@ export function register(on) {
   })
   on('ui.message', { component: 'Pane', requestId: PANE, element: 'diff-drag' }, ($, e) => {
     const data = e.data
-    if (Number.isSafeInteger(data?.x)) scroll($, data.x, y)
-    if (Number.isSafeInteger(data?.dx)) scroll($, x + data.dx, y)
-    if (Number.isSafeInteger(data?.dy)) scroll($, x, y + data.dy)
+    if (!data || data.fileRevision !== selected?.revision || data.scrollRevision !== scrollRevision) return {}
+    if (Number.isSafeInteger(data.x)) {
+      const column = clamp(data.x, frame.xMax)
+      if (column !== x) {
+        x = column
+        if (!data.local) $.ui.invalidate('ui.render')
+      }
+    }
+    if (Number.isSafeInteger(data.dy)) scroll($, x, y + data.dy)
     return {}
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, ($, e, next) => {
@@ -225,7 +192,7 @@ export function register(on) {
     const shownFiles = listed.slice(first, first + size)
     listWindow = { rows: shownFiles.length, max }
     const diff = selected?.diff
-    const body = diff?.inline.length
+    const body = diff?.rows.length
       ? drawDiff(kit, diff, columns, height - shownFiles.length - 3, displayName(selected.file.path))
       : [Text({ dimColor: !error, children: [error || selected?.message || (files.length ? '此分类没有文件' : '工作区干净')] })]
     // Fill the pane so Claude still routes wheel input when the selected diff is short.
@@ -259,8 +226,8 @@ export function register(on) {
       })),
       Box({ flexDirection: 'row', columnGap: 1, children: [
         max > 0 && Text({ dimColor: true, children: ['文件 ' + (first + 1) + '–' + (first + shownFiles.length) + ' / ' + listed.length] }),
-        diff?.inline.length > 0 && Button({ key: 'rows-prev', label: '↑', hotkey: 'k', plain: true, onPress: () => scroll($, x, y - frame.rows) }),
-        diff?.inline.length > 0 && Button({ key: 'rows-next', label: '↓', hotkey: 'j', plain: true, onPress: () => scroll($, x, y + frame.rows) }),
+        diff?.rows.length > 0 && Button({ key: 'rows-prev', label: '↑', hotkey: 'k', plain: true, onPress: () => scroll($, x, y - frame.rows) }),
+        diff?.rows.length > 0 && Button({ key: 'rows-next', label: '↓', hotkey: 'j', plain: true, onPress: () => scroll($, x, y + frame.rows) }),
       ].filter(Boolean) }),
       ...body,
     ].filter(Boolean) })

@@ -1,6 +1,6 @@
 {
   "name": "prompt-band",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "在 Claude Code 输入框上方以 Powerline 聚合已安装的 Mod 控件",
   "author": {
     "name": "Nobody-Cares-TXSL"

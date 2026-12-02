@@ -1,26 +1,44 @@
-export default function Drag({ offset, max, trackpad }, surface) {
+import { drawRows } from './diff-view.js'
+
+const WHEEL_COLUMNS = 4
+const KEY_MOVES = { up: -1, down: 1, pageup: -10, pagedown: 10 }
+
+export default function Drag({ offset, max, trackpad, fileRevision, scrollRevision, view }, surface) {
+  const position = () => {
+    const state = surface.state
+    return state?.fileRevision === fileRevision && state.scrollRevision === scrollRevision
+      ? state : { x: offset, fileRevision, scrollRevision }
+  }
+  const post = data => surface.post({ fileRevision, scrollRevision, ...data })
+  const move = next => {
+    const state = position()
+    const x = Math.max(0, Math.min(next, max))
+    if (x === state.x) return
+    surface.setState({ ...state, x })
+    post({ x, local: !!view })
+  }
+
   surface.onKey(({ key, ctrl, meta }) => {
-    const moves = { up: -1, down: 1, pageup: -10, pagedown: 10 }
     if (key === 'left' || key === 'right') {
       const step = ctrl && meta ? 12 : 8
-      surface.post({ x: offset + (key === 'left' ? -step : step) })
+      move(position().x + (key === 'left' ? -step : step))
     }
-    if (key === 'home' || key === 'end') surface.post({ x: key === 'home' ? 0 : max })
-    if (key === 'up' || key === 'down' || key === 'pageup' || key === 'pagedown') {
-      surface.post({ dy: moves[key] })
-    }
+    if (key === 'home' || key === 'end') move(key === 'home' ? 0 : max)
+    if (KEY_MOVES[key]) post({ dy: KEY_MOVES[key] })
   })
   surface.onPointer(({ type, button, x, alt, ctrl, shift }) => {
-    if (trackpad && button === 'right' && alt && ctrl) {
-      if (type === 'down') surface.post({ dx: shift ? 12 : -12 })
+    if (trackpad && type === 'move' && !button && alt && ctrl) {
+      move(position().x + (shift ? WHEEL_COLUMNS : -WHEEL_COLUMNS))
       return
     }
-    if (type === 'down' && button === 'left') surface.setState({ x, offset })
-    const start = surface.state
-    if (!start) return
-    if (type === 'move' || type === 'up') surface.post({ x: start.offset + start.x - x })
-    if (type === 'up') surface.setState(null)
+    const state = position()
+    if (type === 'down' && button === 'left') surface.setState({ ...state, drag: { x, offset: state.x } })
+    if (state.drag && (type === 'move' || type === 'up')) move(state.drag.offset + state.drag.x - x)
+    if (state.drag && type === 'up') surface.setState({ ...position(), drag: null })
   })
 
-  return surface.elements.Box({ width: '100%', height: '100%' })
+  const { Box } = surface.elements
+  return Box({ width: '100%', height: '100%', flexDirection: 'column',
+    children: view ? drawRows(surface.elements, view, Math.min(position().x, max)) : [],
+  })
 }

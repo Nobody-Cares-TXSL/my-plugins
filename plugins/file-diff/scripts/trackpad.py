@@ -26,11 +26,14 @@ def read_input(fd):
 
 
 def pointer_event(match):
-    # Keep the cell coordinates. The Mod handles Ctrl+Alt+right-button as a
-    # left tick, with Shift added for a right tick.
-    button = b'26' if match[1] == b'66' else b'30'
-    event = b'\x1b[<' + button + b';' + match[2]
-    return event + b'M' + event + b'm'
+    # Send a move with no button down; synthetic right clicks can paste in Claude.
+    # Ctrl+Alt marks a horizontal tick, with Shift added for the right direction.
+    motion = b'59' if match[1] == b'66' else b'63'
+    column, row = match[2].split(b';')
+    # A stationary trackpad gesture repeats the same cell. Reset the motion
+    # position first so Claude dispatches every tick at the original cell.
+    adjacent = str(int(column) + (1 if column == b'1' else -1)).encode()
+    return b'\x1b[<35;' + adjacent + b';' + row + b'M' + b'\x1b[<' + motion + b';' + match[2] + b'M'
 
 
 def main():

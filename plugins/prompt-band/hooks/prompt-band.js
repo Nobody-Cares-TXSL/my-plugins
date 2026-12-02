@@ -1,19 +1,49 @@
-const MERGEABLE = ['prompt-optimize', 'development-flow', 'file-diff']
-
-function hasGroup(tree, key) {
-  return tree?.props?.key === key || tree?.children?.some(child => hasGroup(child, key))
-}
+const MIN_COLUMNS = 48
+const FILE_DIFF_COLUMNS = 64
 
 export function register(on) {
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => next(e))
+  on('ui.render', { component: 'AbovePromptList' }, async ($, e, next) => {
+    if (e.surface !== 'terminal' || e.props.hasSurvey || e.props.isWorking || e.props.bodyColumns < MIN_COLUMNS) {
+      return next(e)
+    }
+    const present = new Set(e.props.rows.map(row => row.plugin))
+    const sources = [
+      ['prompt-optimize', () => $.ui.render({ plugin: 'prompt-optimize', component: 'powerlineSegments', props: {} })],
+      ['development-flow', () => $.ui.render({ plugin: 'development-flow', component: 'powerlineSegments', props: {} })],
+      ['file-diff', () => $.ui.render({ plugin: 'file-diff', component: 'powerlineSegments', props: {} })],
+      ['prompts', () => $.ui.render({ plugin: 'prompts', component: 'powerlineSegments', props: {} })],
+    ]
+    const groups = await Promise.all(sources
+      .filter(([plugin]) => (plugin === 'prompts' || present.has(plugin))
+        && (plugin !== 'file-diff' || e.props.bodyColumns >= FILE_DIFF_COLUMNS))
+      .map(async ([plugin, render]) => ({ plugin, tree: await render() })))
 
-  on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
-    if (e.surface !== 'terminal' || e.props.bodyColumns < 48) return next(e)
-    const band = e.props.rows.find(row => row.plugin === 'prompt-band')
-    if (!band) return next(e)
-    // Move a row only once its own Mod has contributed its working controls.
-    const rows = e.props.rows.filter(row =>
-      !MERGEABLE.includes(row.plugin) || !hasGroup(band.tree, 'powerline-' + row.plugin))
-    return next({ ...e, props: { ...e.props, rows } })
+    const segments = []
+    const merged = new Set()
+    for (const { plugin, tree } of groups) {
+      // powerlineSegments returns a Box of segments, each with a background and a native button.
+      if (tree.type !== 'Box' || !tree.children?.length) continue
+      segments.push(...tree.children)
+      merged.add(plugin)
+    }
+    if (!segments.length) return next(e)
+
+    const rows = e.props.rows.filter(row => !merged.has(row.plugin))
+    const rest = await next({ ...e, props: { ...e.props, rows } })
+    const { Box, Text } = $.ui.resolve(e)
+    const strip = []
+    let previousColor
+    for (const segment of segments) {
+      const color = segment.props.backgroundColor
+      strip.push(previousColor
+        ? Text({ color: previousColor, backgroundColor: color, children: ['\ue0b0'] })
+        : Text({ color, children: ['\ue0b6'] }), segment)
+      previousColor = color
+    }
+    strip.push(Text({ color: previousColor, children: ['\ue0b4'] }))
+    return Box({ flexDirection: 'column', children: [
+      Box({ flexDirection: 'row', flexWrap: 'nowrap', children: strip }),
+      rest,
+    ] })
   })
 }

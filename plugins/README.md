@@ -25,10 +25,10 @@ plugins/
 
 | 模块 | 注册事件 | 运行范围 | 职责 |
 |---|---|---|---|
-| `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render{component=Pane}` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
+| `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render`、`ui.close` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
 | `html-link.js` | `ui.render{component=AssistantMessage}` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接 |
-| `prompt-band.js` | `ui.render{component=AbovePrompt、AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发和文件差异控件 |
-| `file-diff.js` | `session.start`、`command.run`、`ui.render`、`ui.scroll`、`ui.key`、`ui.message` | Terminal | 打开工作区差异面板，宽屏双栏，长行可横滑 |
+| `prompt-band.js` | `ui.render{component=AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发、文件差异和提示词库控件 |
+| `file-diff.js` | `session.start`、`command.run`、`ui.render`、`ui.scroll`、`ui.key`、`ui.message` | Terminal | 打开工作区行内差异面板，长行可横滑 |
 | `sidebar-clear.js` | `ui.open` | 支持插件面板的界面 | 为默认背景的插件侧栏补上透明背景 |
 | `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 按推理档位重构当前草稿，只回填、不发送；装了 `prompt-band` 时改用 Powerline 控件 |
 | `development-flow.js` | `ui.render{component=AbovePrompt}`、`agent.spawn`、`tool.call`、`turn.complete`、`session.end` | 按钮仅 Terminal、Desktop 的主对话 | 直接派发当前草稿给内置子代理，交回结果并审查实际改动；装了 `prompt-band` 时改用 Powerline 控件 |
@@ -41,15 +41,15 @@ plugins/
 claude --plugin-dir ./plugins
 ```
 
-- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔。输入区可用宽度达到 48 列时，已安装的草稿优化和子代理派发可加入 Powerline。达到 64 列时，文件差异也可加入。各 Mod 支持独立使用。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
-- `file-diff` 可通过 Powerline 的「差异」按钮或 `/file-diff` 打开。「全部」比较工作区与 `HEAD`，「未暂存」比较索引与工作区，「已暂存」比较 `HEAD` 与索引，「未跟踪」显示新文件。仅「未暂存」用绿色底标出新增行，用红色底标出删除行。每组显示文件数量，列表最多同时显示八项。在列表上滚动鼠标滚轮，或聚焦面板后按 `Shift+↑` / `Shift+↓`，可逐项浏览。宽面板左旧右新，窄面板显示行内差异。按住代码区域左右拖动可横滑长行，代码区的滚轮上下浏览差异。双栏共用横向位置，保留行号、增删标记和语法高亮。按 `r` 刷新，`Esc` 关闭。分栏行配对参考 MIT 许可的 [cc-split-diff-view](https://github.com/neteye-platform/cc-split-diff-view)。
+- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔。输入区可用宽度达到 48 列时，已安装的草稿优化、子代理派发和提示词库可加入 Powerline。达到 64 列时，文件差异也可加入。各 Mod 支持独立使用，并通过 `powerlineSegments` 渲染入口提供带底色的按钮分段。布局和分隔符由 `prompt-band` 绘制。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
+- `file-diff` 可通过 Powerline 的 `diff` 按钮或 `/file-diff` 打开。「全部」比较工作区与 `HEAD`，「未暂存」比较索引与工作区，「已暂存」比较 `HEAD` 与索引，「未跟踪」显示新文件。仅「未暂存」用绿色底标出新增行，用红色底标出删除行。每组显示文件数量，列表最多同时显示八项。在列表上滚动鼠标滚轮，或聚焦面板后按 `Shift+↑` / `Shift+↓`，可逐项浏览。面板统一显示行内差异。按住代码区域左右拖动可横滑长行，代码区的滚轮上下浏览差异。横滑时行号和增删标记固定，代码保留语法高亮。按 `r` 刷新，`Esc` 关闭。终端字符宽度处理参考 MIT 许可的 [cc-split-diff-view](https://github.com/neteye-platform/cc-split-diff-view)。
 - `sidebar-clear` 改编自 [上游 sidebar-clear](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/sidebar-clear)，保留 MIT 许可。显式背景、设置面板和变更面板继续使用原背景。已装 `prompts` 时，打开 `/prompts` 可以查看效果。半透明程度由终端自身的不透明度设置决定。
 
 `scripts/trackpad.py` 可作为交互式 Claude 的终端输入转接层。若 zsh 已配置透明调用，平时仍输入 `claude --plugin-dir ./plugins`。打开「文件差异」，把指针放在代码区即可双指横滑。实测 tmux 3.4 会丢失一个横滚方向，双向触摸板操作请在 tmux 外使用。
 
 ## 3. prompts：本地提示词库
 
-使用 `/prompts [关键词]` 打开 Prompt Library。它读取本地 Markdown 文件，在面板中浏览、搜索和选择提示词，再将内容填入当前输入框。
+使用 Powerline 的 `prompts` 按钮或 `/prompts [关键词]` 打开 Prompt Library。它读取本地 Markdown 文件，在面板中浏览、搜索和选择提示词，再将内容填入当前输入框。
 
 ### 配置与扫描
 
@@ -208,8 +208,8 @@ claude --plugin-dir ./plugins/prompts
 - `plugins/prompt-optimize/tests/prompt-optimize.test.ts`：三档按钮、当前会话模型、effort 与超时配置、跨档位比较、手动还原、输出约束、编辑冲突保护、取消与失败状态、不自动发送，以及 Powerline 样式下的档位按钮。
 - `plugins/html-link/tests/html-link.test.ts`：同名不同路径分别展示与同一文件重复锚点去重、重复渲染复用缓存与会话结束后清理缓存、文件状态缓存容量上限淘汰最久未使用记录。
 - `plugins/development-flow/tests/development-flow.test.ts`：探索派发草稿并注入说明、默认工具集派发 Explore 且只带最近一条回复、无可用搜索工具时不派发、普通原生派发不加插件说明、空草稿与说明缺失时的拒绝、实现派发给 general-purpose、启动确认后关闭重复派发并强制探索只读与按代理 ID 回交、不改写宿主规划提醒。未运行真实子代理模型。
-- `plugins/prompt-band/tests/prompt-band.test.ts`：传递已接入的内容，仅在宽度足够且 Powerline 已包含对应控件时隐藏该 Mod 的独立行。
-- `plugins/sidebar-clear/tests/sidebar-clear.test.ts`：默认背景补透明、显式背景与设置面板保持原样。
+- `plugins/prompt-band/tests/prompt-band.test.ts` 覆盖分段拼接、按钮点击归属、宽度阈值和独立行回退。
+- `plugins/sidebar-clear/tests/sidebar-clear.test.ts` 覆盖第三方插件默认背景、显式背景和宿主内置面板。
 
 **prompts 目前没有对应的自动化测试文件。** `html-link` 的真实浏览器启动、点击后的桌面表现与 `mdview` 的跨插件顺序，以及 `prompt-band` 和 `sidebar-clear` 的实际视觉效果仍需手动验收；`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
 
@@ -219,7 +219,7 @@ claude --plugin-dir ./plugins/prompts
 - **prompt-optimize**：检查三个档位、跨档位比较、还原、编辑冲突保护、失败保留原稿，以及 Enter 不触发优化。
 - **html-link**：检查裸路径、行内代码、Markdown 链接目标、代码围栏排除、文件不存在、点击打开，以及与 mdview 的混合消息场景。
 - **development-flow**：在默认工具集下先获得一条主对话回复，再填草稿点「探索」，确认原生任务收到回复和草稿、能执行搜索且草稿保留；再在普通模式用一个小改动验证「实现（可写）」及主对话 diff 审查。中断无改动的实现任务时，只应显示提示。
-- **prompt-band**：终端宽度 ≥48 列时两组按钮合并为一条 Powerline，窄于 48 列时各自退回普通按钮；优化中、还原按钮的出现与消失跟随实际状态。
+- **prompt-band** 检查输入区达到 48 列时的优化、派发分段和达到 64 列时的文件差异分段。缩窄窗口后检查独立按钮，再检查优化状态和还原按钮。
 - **sidebar-clear**：打开 `/prompts` 面板，确认背景沿用终端；设置面板和变更面板保持原背景。
 
 ## 8. 维护约定
