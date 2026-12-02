@@ -37,6 +37,18 @@ allowed-tools: Read Edit Write Bash AskUserQuestion
 - Claude Code：`claude plugin marketplace update my-plugins`，然后 `claude plugin update <发布包名>@my-plugins`。
 - Codex：`codex plugin marketplace upgrade my-plugins`，然后 `codex plugin add <发布包名>@my-plugins`。
 
+两端的市场都指向远程 Git 仓库 `Nobody-Cares-TXSL/my-plugins`，所以刷新前必须先刷新市场目录——直接 `plugin add` 拿的是旧快照。
+
+Codex 侧的市场在 `~/.codex/config.toml` 里配置：
+
+```toml
+[marketplaces.my-plugins]
+source_type = "git"
+source = "https://github.com/Nobody-Cares-TXSL/my-plugins.git"
+```
+
+`source_type = "local"` 时代码取工作副本、不需要刷新目录，改成 `git` 后 `codex plugin marketplace upgrade` 才有意义。
+
 ### 核对落地：看 commit sha，不只看版本号
 
 市场模式下 `claude plugin update` **只按版本号判定**，版本号没变就静默不重装。所以改了代码但漏 bump 版本号时，用户永远拿不到新副本，命令还会报「已是最新」。

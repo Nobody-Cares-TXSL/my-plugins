@@ -30,8 +30,9 @@ claude plugin marketplace add Nobody-Cares-TXSL/my-plugins
 claude plugin install prompts@my-plugins
 claude plugin update prompts@my-plugins
 
-# Codex 安装通用技能包
+# Codex 安装通用技能包（市场为远程 Git 源）
 codex plugin marketplace add Nobody-Cares-TXSL/my-plugins
+codex plugin marketplace upgrade my-plugins
 codex plugin add master-plugin@my-plugins
 ```
 
