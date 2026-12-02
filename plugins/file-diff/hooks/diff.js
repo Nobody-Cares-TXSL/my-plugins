@@ -16,6 +16,8 @@ function displayWidth(text) {
   return width
 }
 
+export const clamp = (value, max) => Math.max(0, Math.min(value, max))
+
 export function displayName(path) {
   return path.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '�')
 }
@@ -73,7 +75,7 @@ export function codeWindow({ source, columns: width }, offset, columns) {
   return text
 }
 
-export function isRelativePath(path) {
+function isRelativePath(path) {
   return typeof path === 'string' && !/^[A-Za-z]:/.test(path)
     && path.split(/[\\/]/).every(part => part && part !== '.' && part !== '..')
 }

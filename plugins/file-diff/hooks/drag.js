@@ -1,3 +1,4 @@
+import { clamp } from './diff.js'
 import { drawRows } from './diff-view.js'
 
 const WHEEL_COLUMNS = 4
@@ -10,31 +11,32 @@ export default function Drag({ offset, max, trackpad, fileRevision, scrollRevisi
       ? state : { x: offset, fileRevision, scrollRevision }
   }
   const post = data => surface.post({ fileRevision, scrollRevision, ...data })
-  const move = next => {
-    const state = position()
-    const x = Math.max(0, Math.min(next, max))
-    if (x === state.x) return
-    surface.setState({ ...state, x })
-    post({ x, local: !!view })
+  const move = (state, next, drag = state.drag) => {
+    const x = clamp(next, max)
+    if (x === state.x && drag === state.drag) return
+    surface.setState({ ...state, x, drag })
+    if (x !== state.x) post({ x, local: !!view })
   }
 
   surface.onKey(({ key, ctrl, meta }) => {
     if (key === 'left' || key === 'right') {
       const step = ctrl && meta ? 12 : 8
-      move(position().x + (key === 'left' ? -step : step))
+      const state = position()
+      move(state, state.x + (key === 'left' ? -step : step))
     }
-    if (key === 'home' || key === 'end') move(key === 'home' ? 0 : max)
+    if (key === 'home' || key === 'end') move(position(), key === 'home' ? 0 : max)
     if (KEY_MOVES[key]) post({ dy: KEY_MOVES[key] })
   })
   surface.onPointer(({ type, button, x, alt, ctrl, shift }) => {
+    const state = position()
     if (trackpad && type === 'move' && !button && alt && ctrl) {
-      move(position().x + (shift ? WHEEL_COLUMNS : -WHEEL_COLUMNS))
+      move(state, state.x + (shift ? WHEEL_COLUMNS : -WHEEL_COLUMNS))
       return
     }
-    const state = position()
     if (type === 'down' && button === 'left') surface.setState({ ...state, drag: { x, offset: state.x } })
-    if (state.drag && (type === 'move' || type === 'up')) move(state.drag.offset + state.drag.x - x)
-    if (state.drag && type === 'up') surface.setState({ ...position(), drag: null })
+    if (state.drag && (type === 'move' || type === 'up')) {
+      move(state, state.drag.offset + state.drag.x - x, type === 'up' ? null : state.drag)
+    }
   })
 
   const { Box } = surface.elements
