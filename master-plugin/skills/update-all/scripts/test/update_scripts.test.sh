@@ -93,6 +93,63 @@ test_plugins_reports_refresh_failure() {
   fi
 }
 
+# Codex 侧：行为验证——放一个假 codex 到 PATH 前面，脚本必须真的调到它，
+# 且调的是 marketplace upgrade + plugin add。只断言字符串存在挡不住"分支被摘掉"。
+test_plugins_handles_codex() {
+  local name="update-plugins.sh 更新 Codex 侧插件"
+  local home="$TMP_ROOT/home7"
+  local bin="$home/bin"
+  mkdir -p "$bin" "$home/.claude" "$home/.codex"
+  # 记录被调用的参数
+  cat > "$bin/codex" <<'STUB'
+#!/usr/bin/env bash
+echo "codex $*" >> "$CODEX_CALL_LOG"
+echo "Installed plugin root: /fake"
+STUB
+  chmod +x "$bin/codex"
+  # Claude 侧也要假的，否则会真的去更新
+  cat > "$bin/claude" <<'STUB'
+#!/usr/bin/env bash
+echo "claude $*" >> "$CODEX_CALL_LOG"
+echo "✔ already at the latest version (1.0.0)."
+STUB
+  chmod +x "$bin/claude"
+  printf '{"enabledPlugins":{}}\n' > "$home/.claude/settings.json"
+  printf '[plugins."demo@fake-mkt"]\nenabled = true\n' > "$home/.codex/config.toml"
+  local log="$home/calls.log"
+  : > "$log"
+  CODEX_CALL_LOG="$log" HOME="$home" PATH="$bin:$PATH" \
+    timeout 60 bash "$SCRIPTS_DIR/update-plugins.sh" >/dev/null 2>&1 || true
+  if grep -q 'codex plugin marketplace upgrade fake-mkt' "$log" \
+     && grep -q 'codex plugin add demo@fake-mkt' "$log"; then
+    ok "$name"
+  else
+    bad "$name" "未调用 codex marketplace upgrade / plugin add，实际调用: $(tr '\n' '|' < "$log")"
+  fi
+}
+
+# Codex 内置市场是 local 源，upgrade 必然失败——不能算作刷新失败
+test_plugins_skips_local_codex_markets() {
+  local name="update-plugins.sh 跳过 Codex 本地源市场"
+  local s="$SCRIPTS_DIR/update-plugins.sh"
+  if grep -q 'source_type' "$s" && grep -q 'source_type.*=.*git' "$s"; then
+    ok "$name"
+  else
+    bad "$name" "未区分 git/local 源"
+  fi
+}
+
+# codex 是 zsh 懒加载函数，脚本里必须用 env + PATH 注入调用
+test_plugins_uses_env_for_codex() {
+  local name="update-plugins.sh 用 env 调 codex"
+  local s="$SCRIPTS_DIR/update-plugins.sh"
+  if grep -q 'CODEX_RUN="env ' "$s" && grep -q 'nvm/versions/node' "$s"; then
+    ok "$name"
+  else
+    bad "$name" "未用 env + PATH 注入"
+  fi
+}
+
 # ---------- 2. 下载失败保留原文件 ----------
 
 test_download_keeps_existing() {
@@ -304,6 +361,9 @@ test_snapshot_uses_bool
 test_plugins_groups_by_market
 test_plugins_avoids_builtin_var
 test_plugins_reports_refresh_failure
+test_plugins_handles_codex
+test_plugins_skips_local_codex_markets
+test_plugins_uses_env_for_codex
 test_download_keeps_existing
 test_discover_is_readonly
 test_zip_sudo

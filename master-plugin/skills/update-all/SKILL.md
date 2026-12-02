@@ -96,6 +96,17 @@ bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-plugins.sh"
 
 按市场分组：先 `claude plugin marketplace update <市场>` 刷新一次目录，再更新该市场下的包。市场模式下同一个市场里有多个插件，逐包 update 会让每个包各触发一次市场刷新。刷新失败的市场会跳过更新并单独列出——拉不到版本号不等于已是最新。
 
+同一脚本也更新 Codex 侧已启用的插件。两侧命令不同：
+
+| 端 | 刷新市场 | 更新包 |
+|---|---|---|
+| Claude Code | `claude plugin marketplace update <市场>` | `claude plugin update <包>@<市场>` |
+| Codex | `codex plugin marketplace upgrade <市场>` | `codex plugin add <包>@<市场>`（无 update 子命令，重装即更新） |
+
+Codex 侧的市场在 `~/.codex/config.toml` 里配：`source_type = "git"` 的是远程市场，须先 upgrade 刷新目录（`codex plugin add` **不会**自动刷新快照）；`source_type = "local"` 的是本地市场，跳过刷新。
+
+Codex 的启用状态读 `~/.codex/config.toml` 的 `[plugins."<包>@<市场>"]` 段（`enabled = true`），与 Claude Code 读 `settings.json` 的 `enabledPlugins` 不同。
+
 > 市场源为 GitHub 时，Claude Code 用 SSH 克隆。SSH 走 `~/.ssh/config` 里的 `ProxyCommand`（本机走 `ssh.github.com:443`），代理未启动时全部市场刷新都会失败。
 
 #### opencode CLI
@@ -218,7 +229,7 @@ bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/snapshot.sh" after
 
 - **信息获取章节**: last30days 通道状态、agent-reach 版本号 + 通道数 + 级别（level: default/optional/experimental）分布
 - **全局技能表**: agent-reach 的 skill 描述
-- **插件表**: 各插件的技能列表
+- **插件表**: 第三方市场插件的技能列表（claude-plugins-official、obsidian-skills、last30days-skill、answer-me-with-html 等）。本仓库自己的 `my-plugins` 市场不在此表内——它的包由本仓库维护，版本随提交走
 
 版本检测命令：
 - agent-reach 通道数: `env agent-reach doctor 2>&1 | grep -oE '"status": *"[^"]+"' | sort | uniq -c`（默认输出 JSON；`--text` 为人类可读表，无"状态："字段）
