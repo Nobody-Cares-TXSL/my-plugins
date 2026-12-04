@@ -56,14 +56,8 @@ const alignOf = (cell: string): Align => {
 const fit = (cells: string[], width: number): string[] =>
   Array.from({ length: width }, (_, i) => cells[i] ?? '')
 
-// `tables` off leaves tables as text; a fence `fence` turns down stays text too, so a
-// reply can be split for its charts alone. `math` takes display formulas out as their own
-// segments: ````math`` fences, `$$…$$` and `\[…\]`.
-type SplitOptions = { tables: boolean; fence: (lang: string, code: string) => boolean; math?: boolean }
-
-const SPLIT_ALL: SplitOptions = { tables: true, fence: () => true }
-
-export function splitReply(markdown: string, options: SplitOptions = SPLIT_ALL): Segment[] {
+// Optionally split display formulas out as their own segments.
+export function splitReply(markdown: string, math = false): Segment[] {
   const lines = markdown.split('\n')
   const segments: Segment[] = []
   let text: string[] = []
@@ -82,7 +76,7 @@ export function splitReply(markdown: string, options: SplitOptions = SPLIT_ALL):
 
     const fence = FENCE.exec(line)
 
-    if (options.math === true && fence === null) {
+    if (math && fence === null) {
       const formula = displayMath(lines, i)
 
       if (formula !== null) {
@@ -106,28 +100,21 @@ export function splitReply(markdown: string, options: SplitOptions = SPLIT_ALL):
       const lang = /^[\w+#.-]*/.exec(fence[2] ?? '')?.[0]?.toLowerCase() ?? ''
       const code = lines.slice(i + 1, close).join('\n')
       const raw = lines.slice(i, close + 1).join('\n')
-      if (options.math === true && lang === 'math') {
+      if (math && lang === 'math') {
         flush()
         segments.push({ kind: 'math', tex: code, raw })
-      } else if (options.fence(lang, code)) {
+      } else {
         flush()
         segments.push({ kind: 'code', lang, code, raw })
-      } else {
-        text.push(raw)
       }
       i = close
       continue
     }
 
-    const header = cellsOf(line)
-    const isTable =
-      options.tables &&
-      line.includes('|') &&
-      SEPARATOR.test(next) &&
-      header.length > 1 &&
-      cellsOf(next).length === header.length
+    const header = line.includes('|') && SEPARATOR.test(next) ? cellsOf(line) : []
+    const columns = header.length > 1 ? cellsOf(next) : []
 
-    if (!isTable) {
+    if (header.length < 2 || columns.length !== header.length) {
       text.push(line)
       continue
     }
@@ -144,7 +131,7 @@ export function splitReply(markdown: string, options: SplitOptions = SPLIT_ALL):
     }
 
     i--
-    segments.push({ kind: 'table', header, align: cellsOf(next).map(alignOf), rows, raw: lines.slice(start, i + 1).join('\n') })
+    segments.push({ kind: 'table', header, align: columns.map(alignOf), rows, raw: lines.slice(start, i + 1).join('\n') })
   }
 
   flush()
@@ -225,6 +212,7 @@ const WIDE: readonly (readonly [number, number])[] = [
 export const charWidth = (char: string): number => {
   const code = char.codePointAt(0) ?? 0
 
+  if (code < 0x80) return 1
   if (/\p{Mn}|\p{Me}|\u200d|[\ufe00-\ufe0f]|\p{Emoji_Modifier}/u.test(char)) {
     return 0
   }
@@ -257,11 +245,19 @@ export const cutCell = (text: string, width: number): string => {
   return `${kept}…`
 }
 
+function naturalWidths(table: Table): number[] {
+  const widths = table.header.map(widthOf)
+  for (const row of table.rows) {
+    widths.forEach((width, column) => {
+      widths[column] = Math.max(width, widthOf(row[column] ?? ''))
+    })
+  }
+  return widths
+}
+
 // Natural column widths, narrowed from the widest down until the table fits.
 export function columnWidths(table: Table, maxWidth: number, gap: number): number[] {
-  const widths = table.header.map((cell, col) =>
-    Math.max(widthOf(cell), ...table.rows.map(row => widthOf(row[col] ?? ''))),
-  )
+  const widths = naturalWidths(table)
   const budget = maxWidth - gap * (widths.length - 1)
 
   while (widths.reduce((sum, width) => sum + width, 0) > budget) {
@@ -277,84 +273,64 @@ export function columnWidths(table: Table, maxWidth: number, gap: number): numbe
   return widths
 }
 
-// Splits a word too long for its column into pieces that each fit.
-function breakWord(word: string, width: number, measure: (text: string) => number): string[] {
-  const pieces: string[] = []
-  let piece = ''
-
-  for (const char of word) {
-    if (piece !== '' && measure(piece + char) > width) {
-      pieces.push(piece)
-      piece = char
-    } else {
-      piece += char
-    }
-  }
-
-  return piece === '' ? pieces : [...pieces, piece]
-}
-
-// `text` as lines that fit `width`; past `maxLines`, the last line ends in `…`. `measure`
-// is terminal cells by default; the desktop card passes its pixel measure.
-export function wrapLines(text: string, width: number, maxLines: number, measure: (text: string) => number = widthOf): string[] {
+// Fit words to terminal cells, splitting words wider than the column.
+export function wrapLines(text: string, width: number): string[] {
   const lines: string[] = []
   let line = ''
+  let used = 0
 
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    const candidate = line === '' ? word : `${line} ${word}`
-
-    if (measure(candidate) <= width) {
-      line = candidate
+    const wordWidth = widthOf(word)
+    if (line && used + 1 + wordWidth <= width) {
+      line += ' ' + word
+      used += wordWidth + 1
       continue
     }
-
-    if (line !== '') {
-      lines.push(line)
+    if (line) lines.push(line)
+    line = ''
+    used = 0
+    if (wordWidth <= width) {
+      line = word
+      used = wordWidth
+      continue
     }
-
-    const pieces = measure(word) <= width ? [word] : breakWord(word, width, measure)
-    lines.push(...pieces.slice(0, -1))
-    line = pieces.at(-1) ?? ''
+    for (const char of word) {
+      const cells = charWidth(char)
+      if (line && used + cells > width) {
+        lines.push(line)
+        line = ''
+        used = 0
+      }
+      line += char
+      used += cells
+    }
   }
 
-  const all = line === '' ? lines : [...lines, line]
-
-  if (all.length <= maxLines) {
-    return all.length === 0 ? [''] : all
-  }
-
-  const kept = all.slice(0, maxLines)
-  const chars = [...(kept[maxLines - 1] ?? '')]
-
-  while (chars.length > 0 && measure(`${chars.join('')}…`) > width) {
-    chars.pop()
-  }
-
-  return [...kept.slice(0, -1), `${chars.join('')}…`]
+  if (line || !lines.length) lines.push(line)
+  return lines
 }
 
 export function padCell(text: string, width: number, align: Align): string {
-  const cut = cutCell(text, width)
-  const room = Math.max(0, width - widthOf(cut))
-
-  if (align === 'right') {
-    return ' '.repeat(room) + cut
-  }
-
-  if (align === 'center') {
-    const left = Math.floor(room / 2)
-
-    return ' '.repeat(left) + cut + ' '.repeat(room - left)
-  }
-
-  return cut + ' '.repeat(room)
+  return padText(cutCell(text, width), width, align)
 }
+
+export function padText(text: string, width: number, align: Align = 'left'): string {
+  const room = Math.max(0, width - widthOf(text))
+  const left = align === 'right' ? room : align === 'center' ? Math.floor(room / 2) : 0
+  return ' '.repeat(left) + text + ' '.repeat(room - left)
+}
+
+const tableText = new WeakMap<Table, string>()
 
 // A table as it is drawn, boxed in monospace, for pasting where markdown does not render.
 export function tableArt(table: Table): string {
-  const widths = table.header.map((cell, col) => Math.max(widthOf(cell), ...table.rows.map(row => widthOf(row[col] ?? ''))))
+  const cached = tableText.get(table)
+  if (cached !== undefined) return cached
+  const widths = naturalWidths(table)
   const rule = (left: string, mid: string, right: string) => `${left}${widths.map(width => '─'.repeat(width + 2)).join(mid)}${right}`
   const row = (cells: readonly string[]) => `│${widths.map((width, col) => ` ${padCell(cells[col] ?? '', width, table.align[col] ?? 'left')} `).join('│')}│`
 
-  return [rule('╭', '┬', '╮'), row(table.header), rule('├', '┼', '┤'), ...table.rows.map(row), rule('╰', '┴', '╯')].join('\n')
+  const art = [rule('╭', '┬', '╮'), row(table.header), rule('├', '┼', '┤'), ...table.rows.map(row), rule('╰', '┴', '╯')].join('\n')
+  tableText.set(table, art)
+  return art
 }

@@ -19,6 +19,8 @@ export function statementsOf(body: readonly string[]): string[] {
     .filter(line => line !== '' && !IGNORED.test(line))
 }
 
+export const indentOf = (line: string): number => line.length - line.trimStart().length
+
 // The source lines with blank and comment lines kept but trailing whitespace off, for
 // the kinds whose meaning lives in indentation.
 export const linesOf = (body: readonly string[]): string[] =>

@@ -1,5 +1,6 @@
 import type { ElementTable, EngineInterface, RenderElement } from 'claude-code'
 
+import { cached } from './renderers/cache'
 import { chartArt } from './renderers/chart-art'
 import { clean, unifiedDiff } from './renderers/detail'
 import { columnWidths, mapOutsideFences, padCell, splitReply, tableArt, wrapLines } from './renderers/markdown'
@@ -24,6 +25,9 @@ export type Drawing = {
 const CODE_LINES = 24
 const TABLE_ROWS = 14
 const diagrams = new Map<string, Art | null>()
+const formulas = new Map<string, string[]>()
+const tables = new Map<string, Table | null>()
+const replies = new Map<string, string>()
 const SERIES = ['suggestion', 'success', 'warning', 'permission', 'planMode', 'error']
 
 export function copyTo($: EngineInterface) {
@@ -103,7 +107,7 @@ export function tableBlock(ctx: Drawing, key: string, table: Table) {
   if (widths.reduce((total, width) => total + width, 0) + 3 * (widths.length - 1) > ctx.columns - 4) return undefined
   const rule = widths.map(width => '─'.repeat(width)).join('─┼─')
   const lines = (cells: readonly string[]) => {
-    const columns = widths.map((width, i) => wrapLines(clean(cells[i] ?? ''), Math.max(width, 1), Infinity))
+    const columns = widths.map((width, i) => wrapLines(clean(cells[i] ?? ''), Math.max(width, 1)))
     return Array.from({ length: Math.max(...columns.map(col => col.length)) }, (_, row) =>
       widths.map((width, col) => padCell(columns[col]?.[row] ?? '', width, table.align[col] ?? 'left')).join(' │ '))
   }
@@ -122,22 +126,14 @@ export function tableBlock(ctx: Drawing, key: string, table: Table) {
 
 function diagram(source: string, columns: number): Art | null {
   if (source.length > 8_000) return null
-  const key = `${columns}:${source}`
-  const cached = diagrams.get(key)
-  if (cached !== undefined) return cached
-  const { title, lines } = frontmatterOf(source)
-  const start = diagramHeader(lines)
-  let art = mermaidArt(title, lines, start, columns)
-  if (!art) {
+  return cached(diagrams, `${columns}:${source}`, () => {
+    const { title, lines } = frontmatterOf(source)
+    const start = diagramHeader(lines)
+    const art = mermaidArt(title, lines, start, columns)
+    if (art) return art
     const chart = parseMermaid(title, lines, start)
-    if (chart) art = chartArt(chart, columns)
-  }
-  if (diagrams.size === 64) {
-    const oldest = diagrams.keys().next().value
-    if (oldest !== undefined) diagrams.delete(oldest)
-  }
-  diagrams.set(key, art)
-  return art
+    return chart ? chartArt(chart, columns) : null
+  })
 }
 
 function diagramColor(tone: Tone | null | undefined): string | undefined {
@@ -153,11 +149,11 @@ export function codeBlock(ctx: Drawing, key: string, source: string, language: s
   const columns = ctx.columns - 4
   const { Text } = ctx.ui
   if (language === 'cc-power-table') {
-    const table = splitReply(source).find(segment => segment.kind === 'table')
+    const table = cached(tables, source, () => splitReply(source).find(segment => segment.kind === 'table') ?? null)
     return table ? tableBlock(ctx, key, table) : undefined
   }
   if ((language === 'math' || language === 'cc-power-math') && source.length <= 8_000) {
-    const lines = mathArt(parseTex(source), columns)
+    const lines = cached(formulas, `${columns}:${source}`, () => mathArt(parseTex(source), columns))
     return card(ctx, key, 'math', source, lines.map(line => Text({ wrap: 'truncate-end', children: [line || ' '] })))
   }
   if (language === 'mermaid') {
@@ -180,7 +176,11 @@ export function codeBlock(ctx: Drawing, key: string, source: string, language: s
 // only the tables and display formulas are advertised as terminal CodeBlock sites.
 export function richMarkdown(text: string): string {
   if (!/[|$\\]|^\s*(?:>\s*\[!|[-*+]\s+\[[ xX]\])/m.test(text)) return text
-  const segments = splitReply(text, { tables: true, fence: () => true, math: true })
+  return cached(replies, text, () => rewriteMarkdown(text))
+}
+
+function rewriteMarkdown(text: string): string {
+  const segments = splitReply(text, true)
   let changed = false
   const blocks = segments.map(segment => {
     switch (segment.kind) {

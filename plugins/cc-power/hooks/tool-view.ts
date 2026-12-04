@@ -4,7 +4,7 @@ import { copyButton, diffBlock, foldButton, previewLines } from './content'
 import type { Drawing } from './content'
 import { chunksOf, clean, DETAIL_LINES, inputFields, MAX_VISIBLE } from './renderers/detail'
 import type { Body } from './renderers/detail'
-import { diffstat, formatMs } from './renderers/format'
+import { formatMs } from './renderers/format'
 import { foldLines, linesOf, SHELLS, shellStatus } from './renderers/shell'
 import { kindOf, summarize, toolLabel } from './renderers/tools'
 
@@ -25,14 +25,14 @@ function textRows(ctx: Drawing, key: string, text: string, color?: string) {
 
 export function toolRow(ctx: Drawing, call: ToolGroupCall, body: Body, cwd: string, elapsed?: number, expanded = false) {
   const { Box, Button, Text } = ctx.ui
-  const { tool, input, isRunning, isErrored, isInterrupted, output } = call
+  const { tool, input, isRunning, isErrored, isInterrupted } = call
   const kind = kindOf(tool)
   const key = 'tool-details'
   // Failures open initially, and the user's own click can close them again.
   const defaultOpen = isErrored || (expanded && !SHELLS.has(tool))
   const open = ctx.open(key, defaultOpen)
   const target = clean(summarize(tool, input, cwd))
-  const diff = diffstat(output)
+  const diff = body.stats
   const header = [
     isRunning ? '…' : isErrored ? '✗' : isInterrupted ? '–' : kind === null ? '•' : ICONS[kind],
     clean(toolLabel(tool)),
@@ -93,7 +93,7 @@ function shellRow(ctx: Drawing, result: Extract<Body, { kind: 'shell' }>['result
   const hidden = Math.max(stdout.length - HEAD - TAIL, failed ? 0 : stderr.length - HEAD - TAIL)
   const lines = (stream: typeof stdout, expand: boolean) => {
     const shown = expand ? stream : foldLines(stream, HEAD, TAIL)
-    return shown.map(line => 'fold' in line ? `… ${line.fold} lines …` : clean(line.text)).join('\n').slice(0, MAX_VISIBLE)
+    return shown.map(line => typeof line !== 'string' ? `… ${line.fold} lines …` : clean(line)).join('\n').slice(0, MAX_VISIBLE)
   }
   const controls = foldButton(ctx, key, hidden > 1 ? hidden : 0)
   const children = [Text({ color: status.tone === 'ok' ? 'success' : status.tone === 'err' ? 'error' : 'warning',

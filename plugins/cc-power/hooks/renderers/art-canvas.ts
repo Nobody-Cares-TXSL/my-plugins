@@ -61,19 +61,24 @@ export function appendRun(runs: Run[], text: string, tone: Tone | null, back?: T
 
 export const series = (i: number): Tone => ({ series: i })
 
-// The grid as runs: neighbours that share a tone and background merged, trailing blanks
-// off each row, blank rows off both ends.
-export function runsOf(grid: Grid): Run[][] {
+export function trimGrid<T extends { char: string; back?: Tone }>(grid: readonly (readonly T[])[]): T[][] {
   const rows = grid.map(cells => {
     let end = cells.length
+    while (end > 0 && cells[end - 1]?.char === ' ' && cells[end - 1]?.back === undefined) end--
+    return cells.slice(0, end)
+  })
+  let first = 0, last = rows.length
+  while (first < last && rows[first]?.length === 0) first++
+  while (last > first && rows[last - 1]?.length === 0) last--
+  return rows.slice(first, last)
+}
 
-    while (end > 0 && cells[end - 1]?.char === ' ' && cells[end - 1]?.back === undefined) {
-      end--
-    }
-
+// Merge neighbours that share a tone and background.
+export function runsOf(grid: Grid): Run[][] {
+  return trimGrid(grid).map(cells => {
     const runs: Run[] = []
 
-    for (const cell of cells.slice(0, end)) {
+    for (const cell of cells) {
       const last = runs[runs.length - 1]
       // A blank takes the tone before it, so `3  75%` stays one run.
       const tone = cell.char === ' ' && cell.back === undefined ? (last?.tone ?? null) : cell.tone
@@ -83,16 +88,6 @@ export function runsOf(grid: Grid): Run[][] {
 
     return runs
   })
-
-  while (rows.length > 0 && rows[0]?.length === 0) {
-    rows.shift()
-  }
-
-  while (rows.length > 0 && rows[rows.length - 1]?.length === 0) {
-    rows.pop()
-  }
-
-  return rows
 }
 
 // --- Braille ------------------------------------------------------------------------
@@ -146,16 +141,13 @@ export function line(dots: Dots, x0: number, y0: number, x1: number, y1: number,
   }
 }
 
-// The dots onto `grid` at (`x`, `y`). In ASCII a dotted cell is `.` for the quiet layer
-// and `*` for the rest.
-export function stamp(grid: Grid, dots: Dots, x: number, y: number): void {
+// Draw the braille dots, optionally retaining the colour under them.
+export function stamp(grid: Grid, dots: Dots, x: number, y: number, backAt?: (x: number, y: number) => Tone | undefined): void {
   dots.bits.forEach((bits, cy) =>
     bits.forEach((bit, cx) => {
+      if (bit === 0) return
       const tone = dots.tones[cy]?.[cx] ?? null
-
-      if (bit !== 0) {
-        write(grid, x + cx, y + cy, String.fromCodePoint(0x2800 + bit), tone)
-      }
+      write(grid, x + cx, y + cy, String.fromCodePoint(0x2800 + bit), tone, backAt?.(x + cx, y + cy))
     }),
   )
 }

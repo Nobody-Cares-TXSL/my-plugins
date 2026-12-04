@@ -1,5 +1,5 @@
-import { dotsOf, gridOf, line, runsOf, seg, write, writeAll, series, widthOfLine } from './art-canvas'
-import type { Dots, Segment } from './art-canvas'
+import { dotsOf, gridOf, line, runsOf, seg, stamp, write, writeAll, series, widthOfLine } from './art-canvas'
+import type { Segment } from './art-canvas'
 import { cutCell, widthOf } from './markdown'
 import { formatValue, niceStep, seriesName } from './mermaid'
 import type { XyChart } from './mermaid'
@@ -102,7 +102,8 @@ export function xyArt(chart: XyChart, room: number): Run[][] | null {
     }
   })
 
-  stampOver(grid, dots, left, top, full)
+  // A line crossing a full bar cell keeps the bar colour behind it.
+  stamp(grid, dots, left, top, (x, y) => full.has(`${x},${y}`) ? grid[y]?.[x]?.tone ?? undefined : undefined)
 
   // The baseline, then each slot's label under its middle, every other one where they crowd.
   const base = top + PLOT_ROWS
@@ -120,25 +121,6 @@ export function xyArt(chart: XyChart, room: number): Run[][] | null {
   }
 
   return [...runsOf(grid), ...legendOf(chart)]
-}
-
-// A line crossing a full bar cell keeps the bar behind it as the background, so the bar
-// does not break where the line runs through.
-function stampOver(grid: ReturnType<typeof gridOf>, dots: Dots, x: number, y: number, full: ReadonlySet<string>): void {
-  dots.bits.forEach((bits, cy) =>
-    bits.forEach((bit, cx) => {
-      const tone = dots.tones[cy]?.[cx] ?? null
-      const under = grid[y + cy]?.[x + cx]
-
-      if (bit === 0 || tone === null) {
-        return
-      }
-
-      const back = full.has(`${x + cx},${y + cy}`) ? (under?.tone ?? undefined) : undefined
-
-      write(grid, x + cx, y + cy, String.fromCodePoint(0x2800 + bit), tone, back)
-    }),
-  )
 }
 
 // Names only where they say something: a series named in the source, or two of a kind

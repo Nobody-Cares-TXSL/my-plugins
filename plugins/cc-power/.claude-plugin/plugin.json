@@ -1,6 +1,6 @@
 {
   "name": "cc-power",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "增强 Claude Code 终端的工具调用、长输出、代码、表格、Mermaid 和公式显示",
   "author": {
     "name": "Nobody-Cares-TXSL"

@@ -24,23 +24,15 @@ export function shortenPath(path: string, cwd: string): string {
   return full.slice(root.length + 1)
 }
 
-function formatDuration(ms: number): string {
-  const seconds = Math.round(ms / 1000)
-
-  if (seconds < 1) {
-    return '<1s'
-  }
-
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-}
-
 // A tool call's own time: `340ms`, `2.1s`, `1m 4s`.
 export function formatMs(ms: number): string {
   if (ms < 1000) {
     return `${Math.round(ms)}ms`
   }
 
-  return ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : formatDuration(ms)
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  const seconds = Math.round(ms / 1000)
+  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
 // Lines added and removed, read from an Edit or Write record's patch.
@@ -51,14 +43,16 @@ export function diffstat(output: unknown): { added: number; removed: number } | 
     return null
   }
 
-  const lines = patch.flatMap(hunk => {
-    const hunkLines = (hunk as { lines?: unknown } | null)?.lines
-
-    return Array.isArray(hunkLines) ? hunkLines.filter(line => typeof line === 'string') : []
-  }) as string[]
-
-  return {
-    added: lines.filter(line => line.startsWith('+')).length,
-    removed: lines.filter(line => line.startsWith('-')).length,
+  let added = 0
+  let removed = 0
+  for (const hunk of patch) {
+    const lines = fieldsOf(hunk).lines
+    if (!Array.isArray(lines)) continue
+    for (const line of lines) {
+      if (typeof line !== 'string') continue
+      if (line.startsWith('+')) added++
+      if (line.startsWith('-')) removed++
+    }
   }
+  return { added, removed }
 }

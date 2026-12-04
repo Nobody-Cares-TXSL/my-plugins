@@ -1,4 +1,4 @@
-import { linesOf, unquote } from './mermaid-lex'
+import { indentOf, linesOf, unquote } from './mermaid-lex'
 
 // The kinds of Mermaid that lay out data rather than steps: treemaps, which nest values
 // by indentation, and packet diagrams, which lay fields along a run of bits. Both read
@@ -7,11 +7,11 @@ import { linesOf, unquote } from './mermaid-lex'
 
 export type TreeNode = { label: string; value: number; children: TreeNode[] }
 
-export type Treemap = { kind: 'treemap'; title: string; roots: TreeNode[]; leaves: number }
+export type Treemap = { kind: 'treemap'; title: string; roots: TreeNode[] }
 
 export type PacketField = { start: number; end: number; label: string }
 
-export type Packet = { kind: 'packet'; title: string; fields: PacketField[]; bits: number }
+export type Packet = { kind: 'packet'; title: string; fields: PacketField[] }
 
 const MAX_LEAVES = 60
 const MAX_FIELDS = 64
@@ -35,7 +35,7 @@ export function parseTreemap(body: readonly string[]): Treemap | null {
       return null
     }
 
-    const indent = line.length - line.trimStart().length
+    const indent = indentOf(line)
     const node: Read = { label: unquote(match[2] ?? ''), value: match[3] === undefined ? null : Number(match[3]), children: [] }
 
     while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? 0) >= indent) {
@@ -57,7 +57,7 @@ export function parseTreemap(body: readonly string[]): Treemap | null {
   const leaves = summed.reduce((sum, root) => sum + leafCount(root), 0)
   const total = summed.reduce((sum, root) => sum + root.value, 0)
 
-  return leaves === 0 || leaves > MAX_LEAVES || total <= 0 ? null : { kind: 'treemap', title: '', roots: summed, leaves }
+  return leaves === 0 || leaves > MAX_LEAVES || total <= 0 ? null : { kind: 'treemap', title: '', roots: summed }
 }
 
 // A section's value is what its leaves add up to; an empty section is worth nothing.
@@ -174,7 +174,7 @@ export function parsePacket(body: readonly string[]): Packet | null {
     next = end + 1
   }
 
-  return fields.length === 0 || fields.length > MAX_FIELDS || next > MAX_BITS ? null : { kind: 'packet', title, fields, bits: next }
+  return fields.length === 0 || fields.length > MAX_FIELDS || next > MAX_BITS ? null : { kind: 'packet', title, fields }
 }
 
 // A piece of a field on one row; `field` is its index, `cut` marks a field that carries

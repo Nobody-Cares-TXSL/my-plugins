@@ -1,9 +1,7 @@
-import { widthOf } from './markdown'
+import { padText as fill, widthOf } from './markdown'
 
-// TeX math, parsed into a tree once and drawn three ways: in terminal cells over several
-// rows, as one line of Unicode where a drawing will not fit (also the alt text), and as a
-// vector card (svg-math.ts). The parser takes the subset replies use and never throws:
-// what it does not know it shows as written.
+// TeX drawn in terminal cells or on one Unicode line when a drawing cannot fit.
+// The parser keeps unsupported input as written.
 
 export type Role = 'ord' | 'num' | 'word' | 'fn' | 'op' | 'rel' | 'open' | 'close' | 'punct' | 'big'
 
@@ -899,13 +897,6 @@ function linear(node: MathNode, compact = false): string {
 type Art = { lines: string[]; base: number; width: number }
 
 const blank = (width: number): string => ' '.repeat(Math.max(0, width))
-
-function fill(line: string, width: number, align: 'left' | 'right' | 'center' = 'left'): string {
-  const room = Math.max(0, width - widthOf(line))
-  const left = align === 'right' ? room : align === 'center' ? Math.floor(room / 2) : 0
-
-  return blank(left) + line + blank(room - left)
-}
 
 const flat = (text: string): Art => ({ lines: [text], base: 0, width: widthOf(text) })
 

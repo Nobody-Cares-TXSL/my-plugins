@@ -1,4 +1,4 @@
-import { linesOf, NUMBER, numbersOf, statementsOf, unquote } from './mermaid-lex'
+import { indentOf, linesOf, NUMBER, numbersOf, statementsOf, unquote } from './mermaid-lex'
 
 // The kinds of Mermaid that draw a shape rather than a plan: mind maps, quadrant
 // charts, radar charts, sankey flows and git graphs. Each reads as null where the
@@ -8,7 +8,7 @@ export type MindShape = 'plain' | 'square' | 'round' | 'circle' | 'bang' | 'clou
 
 export type MindNode = { label: string; shape: MindShape; children: MindNode[] }
 
-export type Mindmap = { kind: 'mindmap'; title: string; root: MindNode; count: number }
+export type Mindmap = { kind: 'mindmap'; title: string; root: MindNode }
 
 export type QuadrantPoint = { label: string; x: number; y: number }
 
@@ -92,7 +92,7 @@ export function parseMindmap(body: readonly string[]): Mindmap | null {
       continue
     }
 
-    const indent = line.length - line.trimStart().length
+    const indent = indentOf(line)
     const node = mindNode(line.trim())
 
     while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? 0) >= indent) {
@@ -116,7 +116,7 @@ export function parseMindmap(body: readonly string[]): Mindmap | null {
     count++
   }
 
-  return root === null || count > MAX_MIND ? null : { kind: 'mindmap', title: '', root, count }
+  return root === null || count > MAX_MIND ? null : { kind: 'mindmap', title: '', root }
 }
 
 // --- Quadrant chart -----------------------------------------------------------------
@@ -345,7 +345,9 @@ export function parseSankey(body: readonly string[]): Sankey | null {
     }
   }
 
-  return links.length === 0 || links.length > MAX_LINKS || order(nodes, links) === null ? null : { kind: 'sankey', title: '', nodes: order(nodes, links) ?? nodes, links }
+  if (links.length === 0 || links.length > MAX_LINKS) return null
+  const ordered = order(nodes, links)
+  return ordered === null ? null : { kind: 'sankey', title: '', nodes: ordered, links }
 }
 
 // The nodes upstream first, each ahead of every node it feeds; null for a cycle, which

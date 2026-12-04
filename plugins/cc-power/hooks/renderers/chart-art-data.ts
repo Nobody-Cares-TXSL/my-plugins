@@ -157,21 +157,7 @@ export function packetArt(chart: Packet, room: number): Run[][] | null {
   const [down, across] = ['│', '─']
   const [tl, tm, tr, bl, bm, br] = ['┌', '┬', '┐', '└', '┴', '┘']
   // Fields too narrow for their names, named in full under the rows.
-  const notes: Segment[][] = [[]]
-  let used = 0
-
-  const note = (piece: { field: number; start: number; end: number; label: string }) => {
-    const bits = piece.start === piece.end ? `${piece.start}` : `${piece.start}-${piece.end}`
-    const size = widthOf(bits) + 1 + widthOf(piece.label)
-
-    if (used > 0 && used + 3 + size > width) {
-      notes.push([])
-      used = 0
-    }
-
-    notes[notes.length - 1]?.push(...(used > 0 ? [seg('   ')] : []), seg(bits, 'muted'), seg(` ${cutCell(piece.label, width)}`, series(piece.field)))
-    used += (used > 0 ? 3 : 0) + size
-  }
+  const notes: Segment[][] = []
 
   rows.forEach((row, r) => {
     const y = r * 4
@@ -198,7 +184,8 @@ export function packetArt(chart: Packet, room: number): Run[][] | null {
       write(grid, left + 1 + Math.floor((inner - widthOf(label)) / 2), y + 2, label, series(piece.field))
 
       if (label !== piece.label && !piece.cut) {
-        note(piece)
+        const bits = piece.start === piece.end ? String(piece.start) : `${piece.start}-${piece.end}`
+        notes.push([seg(bits, 'muted'), seg(' '), seg(piece.label, series(piece.field))])
       }
 
       // The bit numbers over each field's edges, where they fit without running together.
@@ -212,5 +199,5 @@ export function packetArt(chart: Packet, room: number): Run[][] | null {
     }
   })
 
-  return used === 0 ? runsOf(grid) : [...runsOf(grid), [], ...runsOfLines(notes)]
+  return notes.length === 0 ? runsOf(grid) : [...runsOf(grid), [], ...runsOfLines(flowed(notes, width))]
 }

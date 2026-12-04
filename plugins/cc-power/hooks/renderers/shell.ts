@@ -19,19 +19,16 @@ function shellOutputOf(output: unknown): ShellOutput | null {
 }
 
 // A stream's lines, colour codes stripped and trailing blank lines dropped.
-function streamLines(text: string, isErr: boolean): { text: string; isErr: boolean }[] {
+function streamLines(text: string): string[] {
   const lines = stripAnsi(text).replace(/\r/g, '').replace(/\t/g, '  ').split('\n')
-  const end = lines.length - [...lines].reverse().findIndex(line => line.trim() !== '')
-
-  return lines.every(line => line.trim() === '') ? [] : lines.slice(0, end).map(line => ({ text: line, isErr }))
+  while (lines.length && lines.at(-1)?.trim() === '') lines.pop()
+  return lines
 }
 
 // What a shell call's output card shows on the terminal: its lines by stream, how it
 // ended, and long runs folded to their head and tail.
 
 export type ShellResult = ShellOutput & { exitCode?: number }
-
-type ShellLine = { text: string; isErr: boolean }
 
 type Folded<T> = T | { fold: number }
 
@@ -78,9 +75,9 @@ export function shellResultOf(output: unknown, isErrored: boolean): ShellResult 
     : { stdout: '', stderr: text.slice(exit[0].length), interrupted: false, exitCode: Number(exit[1]) }
 }
 
-export const linesOf = (result: ShellResult): { stdout: ShellLine[]; stderr: ShellLine[] } => ({
-  stdout: streamLines(result.stdout, false),
-  stderr: streamLines(result.stderr, true),
+export const linesOf = (result: ShellResult): { stdout: string[]; stderr: string[] } => ({
+  stdout: streamLines(result.stdout),
+  stderr: streamLines(result.stderr),
 })
 
 // The first `head` and last `tail` lines with a count of the rest between them. A single

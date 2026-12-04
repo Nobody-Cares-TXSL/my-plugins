@@ -1,4 +1,4 @@
-import { linesOf, statementsOf, unquote } from './mermaid-lex'
+import { indentOf, linesOf, statementsOf, unquote } from './mermaid-lex'
 
 // The planning kinds of Mermaid: gantt charts, timelines, user journeys and kanban
 // boards. Each reads as null where the source says something it cannot draw.
@@ -377,8 +377,6 @@ export function parseJourney(body: readonly string[]): Journey | null {
 }
 
 // --- Kanban -------------------------------------------------------------------------
-
-const indentOf = (line: string): number => line.length - line.trimStart().length
 
 // `id[Text]` or bare text, and the `@{ key: value }` a card may carry.
 function itemOf(text: string): { label: string; meta: Record<string, string> } {

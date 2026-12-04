@@ -2,6 +2,7 @@ import type { EngineInterface, Register, RenderInput, ToolGroupCall } from 'clau
 
 import { codeBlock, copyTo, fitsBlock, richMarkdown, tableBlock } from './content'
 import type { Drawing } from './content'
+import { cached } from './renderers/cache'
 import { commandSegments } from './renderers/command-output'
 import { tableArt } from './renderers/markdown'
 import { SHELLS } from './renderers/shell'
@@ -38,15 +39,7 @@ function drawing($: EngineInterface, e: RenderInput): Drawing {
 function toolBody(call: Pick<ToolGroupCall, 'tool_use_id' | 'tool' | 'output' | 'isErrored'>, isRunning = false) {
   const { tool_use_id, tool, output, isErrored } = call
   if (isRunning || output === undefined || !tool_use_id) return bodyOf(tool, output, isErrored, isRunning, cwd)
-  const cached = results.get(tool_use_id)
-  if (cached) return cached
-  const body = bodyOf(tool, output, isErrored, false, cwd)
-  if (results.size === MAX_RESULTS) {
-    const oldest = results.keys().next().value
-    if (oldest !== undefined) results.delete(oldest)
-  }
-  results.set(tool_use_id, body)
-  return body
+  return cached(results, tool_use_id, () => bodyOf(tool, output, isErrored, false, cwd), MAX_RESULTS)
 }
 
 export const register: Register = on => {

@@ -42,11 +42,11 @@ export type Columns = number | 'row' | 'fit'
 
 export type Link = { from: string; to: string; label: string; arrow: 'to' | 'both' | 'none'; line: 'solid' | 'dotted' | 'thick' }
 
-export type Block = { kind: 'block'; title: string; columns: Columns; parts: Part[]; links: Link[]; boxes: number }
+export type Block = { kind: 'block'; title: string; columns: Columns; parts: Part[]; links: Link[] }
 
 export type C4Level = 'Context' | 'Container' | 'Component' | 'Dynamic' | 'Deployment'
 
-export type C4 = { kind: 'c4'; title: string; level: C4Level; parts: Part[]; links: Link[]; boxes: number }
+export type C4 = { kind: 'c4'; title: string; level: C4Level; parts: Part[]; links: Link[] }
 
 export type Side = 'T' | 'B' | 'L' | 'R'
 
@@ -246,7 +246,7 @@ export function parseBlock(body: readonly string[]): Block | null {
     return null
   }
 
-  return { kind: 'block', title: '', columns: root.columns, parts: root.parts, links, boxes }
+  return { kind: 'block', title: '', columns: root.columns, parts: root.parts, links }
 }
 
 // --- Architecture -------------------------------------------------------------------
@@ -541,7 +541,7 @@ export function parseC4(head: string, body: readonly string[]): C4 | null {
     return null
   }
 
-  return { kind: 'c4', title, level, parts: root.parts, links, boxes }
+  return { kind: 'c4', title, level, parts: root.parts, links }
 }
 
 // --- Flowing parts into rows --------------------------------------------------------
@@ -561,7 +561,7 @@ export type Metrics = {
   boxHeight: (box: BoxPart, width: number) => number
 }
 
-export type Placed = { part: BoxPart | FramePart; x: number; y: number; w: number; h: number; depth: number }
+export type Placed = { part: BoxPart | FramePart; x: number; y: number; w: number; h: number }
 
 const columnsFor = (parts: readonly Part[], columns: Columns, width: number, metrics: Metrics): number => {
   const fit = Math.max(1, Math.min(metrics.most, Math.floor((width + metrics.gap) / (metrics.least + metrics.gap))))
@@ -583,7 +583,7 @@ const columnsFor = (parts: readonly Part[], columns: Columns, width: number, met
 // The parts left to right across `columns`, wrapping to a new row when the next one's
 // span runs past the end. Frames come before what they hold, so a drawing taken in order
 // paints them underneath. Null when a column would come out narrower than `least`.
-export function placeParts(parts: readonly Part[], columns: Columns, x: number, y: number, width: number, metrics: Metrics, depth = 0): { height: number; placed: Placed[] } | null {
+export function placeParts(parts: readonly Part[], columns: Columns, x: number, y: number, width: number, metrics: Metrics): { height: number; placed: Placed[] } | null {
   const count = columnsFor(parts, columns, width, metrics)
   const column = (width - metrics.gap * (count - 1)) / count
   const placed: Placed[] = []
@@ -622,21 +622,21 @@ export function placeParts(parts: readonly Part[], columns: Columns, x: number, 
         boxes.push({ part, x: left, w, h })
         tallest = Math.max(tallest, h)
       } else if (part.type === 'frame') {
-        const inner = placeParts(part.parts, part.columns, left + metrics.side, top + metrics.head, w - metrics.side * 2, metrics, depth + 1)
+        const inner = placeParts(part.parts, part.columns, left + metrics.side, top + metrics.head, w - metrics.side * 2, metrics)
 
         if (inner === null) {
           return null
         }
 
         const h = metrics.head + inner.height + metrics.foot
-        placed.push({ part, x: left, y: top, w, h, depth }, ...inner.placed)
+        placed.push({ part, x: left, y: top, w, h }, ...inner.placed)
         tallest = Math.max(tallest, h)
       }
     }
 
     // Boxes on a row share the tallest box's height, so their edges line up.
     const boxHeight = Math.max(0, ...boxes.map(box => box.h))
-    placed.push(...boxes.map(box => ({ part: box.part, x: box.x, y: top, w: box.w, h: boxHeight, depth })))
+    placed.push(...boxes.map(box => ({ part: box.part, x: box.x, y: top, w: box.w, h: boxHeight })))
     top += tallest + metrics.rowGap
   }
 

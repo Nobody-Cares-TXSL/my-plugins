@@ -1,4 +1,4 @@
-import { fieldsOf, plural, shortenPath, stripAnsi } from './format'
+import { diffstat, fieldsOf, plural, shortenPath, stripAnsi } from './format'
 import { keepsOwnRow, SHELLS, shellResultOf } from './shell'
 import type { ShellResult } from './shell'
 import { hunksOf } from './patch'
@@ -11,7 +11,7 @@ import { kindOf } from './tools'
 
 type Field = { label: string; value: string }
 
-export type Body =
+type Result =
   | { kind: 'file'; path: string; text: string; startLine: number }
   | { kind: 'matches'; lines: string[]; note: string }
   | { kind: 'shell'; result: ShellResult }
@@ -19,6 +19,8 @@ export type Body =
   | { kind: 'text'; text: string; isError: boolean }
   | { kind: 'none' }
   | { kind: 'stock'; stockRow?: boolean }
+
+export type Body = Result & { stats?: NonNullable<ReturnType<typeof diffstat>> }
 
 // Lines of a read or a search shown before the rest folds behind a `show all` control.
 export const DETAIL_LINES = 20
@@ -171,6 +173,13 @@ function genericBody(output: unknown): Body {
 
 // The result of a finished call, as the opened row draws it; `none` while it runs.
 export function bodyOf(tool: string, output: unknown, isErrored: boolean, isRunning: boolean, cwd: string): Body {
+  const body = parseBody(tool, output, isErrored, isRunning, cwd)
+  if (body.kind === 'stock' && body.stockRow) return body
+  const stats = diffstat(output)
+  return stats ? { ...body, stats } : body
+}
+
+function parseBody(tool: string, output: unknown, isErrored: boolean, isRunning: boolean, cwd: string): Result {
   if (kindOf(tool) === null || keepsOwnRow(output)) return { kind: 'stock', stockRow: true }
   if (isRunning || output === undefined) {
     return { kind: 'none' }
@@ -225,16 +234,16 @@ export function unifiedDiff(diff: DiffInput): string {
 }
 
 // Text cut into blocks the engine takes, each with the line number it starts at.
-export function chunksOf(lines: readonly string[], startLine: number, max = MAX_BLOCK): { text: string; startLine: number }[] {
+export function chunksOf(lines: readonly string[], startLine: number): { text: string; startLine: number }[] {
   const chunks: { text: string; startLine: number }[] = []
   let current: string[] = []
   let size = 0
   let at = startLine
 
   for (const [i, line] of lines.entries()) {
-    const cut = line.length > max ? `${line.slice(0, max - 1)}…` : line
+    const cut = line.length > MAX_BLOCK ? `${line.slice(0, MAX_BLOCK - 1)}…` : line
 
-    if (current.length > 0 && size + cut.length + 1 > max) {
+    if (current.length > 0 && size + cut.length + 1 > MAX_BLOCK) {
       chunks.push({ text: current.join('\n'), startLine: at })
       at = startLine + i
       current = []

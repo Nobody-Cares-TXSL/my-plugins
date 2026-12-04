@@ -1,7 +1,7 @@
 import { renderMermaidAscii, seriesColors, setChartSize } from './vendor/mermaid-ascii.js'
 import type { AsciiTheme } from './vendor/mermaid-ascii.js'
 import { charWidth, widthOf } from './markdown'
-import { appendRun } from './art-canvas'
+import { appendRun, trimGrid } from './art-canvas'
 
 // A Mermaid fence laid out in two dimensions by beautiful-mermaid's terminal renderer,
 // then handed back as runs of text tagged with what they draw, so the skin can colour
@@ -281,29 +281,6 @@ function cellsOf(line: string, series: ReadonlyMap<string, number>): Cell[] {
   plain(line.slice(at))
 
   return cells.map(cell => (cell.char === SPARE ? { ...cell, char: '' } : cell))
-}
-
-// Trailing blanks off every row, and blank rows off both ends.
-function trimGrid(grid: Cell[][]): Cell[][] {
-  const rows = grid.map(row => {
-    let end = row.length
-
-    while (end > 0 && row[end - 1]?.char === ' ') {
-      end--
-    }
-
-    return row.slice(0, end)
-  })
-
-  while (rows.length > 0 && rows[0]?.length === 0) {
-    rows.shift()
-  }
-
-  while (rows.length > 0 && rows[rows.length - 1]?.length === 0) {
-    rows.pop()
-  }
-
-  return rows
 }
 
 // --- Colour ------------------------------------------------------------------------

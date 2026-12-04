@@ -1,3 +1,4 @@
+import { cached } from './cache'
 import { stripAnsi } from './format'
 import { splitReply } from './markdown'
 import type { Segment, Table } from './markdown'
@@ -7,6 +8,7 @@ import type { Segment, Table } from './markdown'
 // when there is nothing to draw, so the row keeps Claude Code's drawing.
 
 const PAIR = /^\s*([^:|`]{1,40}?):\s+(\S.*?)\s*$/
+const commands = new Map<string, Segment[] | null>()
 
 const pairOf = (line: string): [string, string] | null => {
   const match = PAIR.exec(line)
@@ -59,6 +61,10 @@ function pairTables(text: string, command: string): Segment[] {
 }
 
 export function commandSegments(raw: string, command: string): Segment[] | null {
+  return cached(commands, `${command.length}:${command}${raw}`, () => splitCommand(raw, command))
+}
+
+function splitCommand(raw: string, command: string): Segment[] | null {
   const text = stripAnsi(raw)
   const split = splitReply(text)
 
