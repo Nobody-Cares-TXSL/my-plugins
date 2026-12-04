@@ -3,7 +3,10 @@ import { drawRows } from './diff-view.js'
 
 const PANE = 'file-diff'
 const BAND_COLOR = '#c7acec'
-const FILE_LIST_ROW = 2
+const HEADER_ROWS = 2
+const FOOTER_ROWS = 1
+const DIFF_LABEL_ROWS = 1
+const MIN_DIFF_ROWS = 5
 const FILTERS = [
   ['all', '全部', 'HEAD → 工作区'],
   ['unstaged', '未暂存', '索引 → 工作区'],
@@ -116,10 +119,11 @@ function scrollFiles($, by) {
 }
 
 function paneLayout(diff, columns, height, listed) {
-  const listSize = Math.min(8, Math.max(1, height - 9))
+  const available = height - HEADER_ROWS - FOOTER_ROWS - DIFF_LABEL_ROWS
+  const listSize = Math.min(8, Math.max(1, available - MIN_DIFF_ROWS))
   const listMax = Math.max(0, listed.length - listSize)
   const fileRows = Math.min(listSize, listed.length)
-  const rows = Math.min(32, Math.max(1, height - fileRows - 4))
+  const rows = Math.min(32, Math.max(1, available - fileRows))
   const codeColumns = Math.max(1, columns - 2 * (diff?.digits ?? 1) - 4)
   return {
     listSize, listMax, fileRows, rows, codeColumns,
@@ -130,15 +134,16 @@ function paneLayout(diff, columns, height, listed) {
 
 function diffWindow(selection, columns, frame, top) {
   const cached = selection.window
-  if (cached?.top === top && cached.view.columns === columns && cached.rows === frame.rows) return cached
   const { rows, digits } = selection.diff
+  const end = Math.min(rows.length, top + frame.rows)
+  if (cached?.top === top && cached.view.columns === columns && cached.view.rows.length === end - top) return cached
   const view = {
-    rows: rows.slice(top, top + frame.rows), columns, codeColumns: frame.codeColumns, digits,
+    rows: rows.slice(top, end), columns, codeColumns: frame.codeColumns, digits,
     path: selection.file.label, unstaged: filter === 'unstaged',
   }
   // shortcut: oversized windows use the host renderer until Client props accept more.
   const local = frame.xMax > 0 && JSON.stringify(view).length <= 48_000
-  return selection.window = { top, rows: frame.rows, view, local }
+  return selection.window = { top, view, local }
 }
 
 function drawDiff(kit, selection, columns, frame) {
@@ -196,7 +201,7 @@ export function register(on) {
   on('ui.scroll', { component: 'Pane', requestId: PANE }, ($, e) => {
     const row = e.pointer?.row
     if (!layout) return {}
-    if (row >= FILE_LIST_ROW && row < FILE_LIST_ROW + layout.fileRows) scrollFiles($, e.by)
+    if (row >= HEADER_ROWS && row < HEADER_ROWS + layout.fileRows) scrollFiles($, e.by)
     else scroll($, x, y + e.by * (e.pointer ? 3 : 1))
     return {}
   })

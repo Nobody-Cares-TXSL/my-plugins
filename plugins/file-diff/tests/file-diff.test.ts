@@ -13,6 +13,8 @@ test('行内差异保留增删顺序，横向窗口能到达长行末尾', () =>
   expect(rows[4]).toMatchObject({ oldNumber: 10, newNumber: 11, mark: ' ' })
   expect(codeWindow(rows[2], width - 20, 20)).toBe('a'.repeat(16) + '新尾')
   expect(codeWindow(rows[2], width - 3, 3)).toBe(' 尾')
+  const [, unicode] = parseDiff('@@ -0,0 +1 @@\n+' + '界'.repeat(70) + 'e\u0301👩‍💻Z').rows
+  expect(codeWindow(unicode, 139, 5)).toBe(' e\u0301👩‍💻Z')
 })
 
 test('Git 状态保留第 5 个未暂存文件、新文件和同时处于两个分组的文件', () => {

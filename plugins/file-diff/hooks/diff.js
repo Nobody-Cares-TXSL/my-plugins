@@ -3,17 +3,37 @@ const WIDE = /[\u1100-\u115f\u2329\u232a\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\
 const ZERO_WIDTH = /^[\p{Mark}\u200d]+$/u
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const ASCII = /^[ -~]*$/
+const CHECKPOINT_CELLS = 64
 
 function cells(text) {
   if (ZERO_WIDTH.test(text)) return 0
   return WIDE.test(text) || /\p{Emoji_Presentation}|\ufe0f/u.test(text) ? 2 : 1
 }
 
-function displayWidth(text) {
-  if (ASCII.test(text)) return text.length
-  let width = 0
-  for (const { segment } of graphemes.segment(text)) width += cells(segment)
-  return width
+function lineMetrics(source) {
+  if (ASCII.test(source)) return { columns: source.length }
+  // Record safe grapheme boundaries so horizontal scroll can skip the start of long lines.
+  const checkpoints = [[0, 0]]
+  let columns = 0
+  let next = CHECKPOINT_CELLS
+  for (const { segment, index } of graphemes.segment(source)) {
+    if (columns >= next) {
+      checkpoints.push([columns, index])
+      next = columns + CHECKPOINT_CELLS
+    }
+    columns += cells(segment)
+  }
+  return { columns, checkpoints }
+}
+
+function checkpointAt(points, column) {
+  let left = 0, right = points.length
+  while (left + 1 < right) {
+    const mid = Math.floor((left + right) / 2)
+    if (points[mid][0] <= column) left = mid
+    else right = mid
+  }
+  return left
 }
 
 export const clamp = (value, max) => Math.max(0, Math.min(value, max))
@@ -48,21 +68,23 @@ export function parseDiff(patch) {
       .replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, '�')
     const oldNumber = mark === '+' ? null : oldLine++
     const newNumber = mark === '-' ? null : newLine++
-    const columns = displayWidth(source)
-    rows.push({ oldNumber, newNumber, source, mark, columns })
-    width = Math.max(width, columns)
+    const metrics = lineMetrics(source)
+    rows.push({ oldNumber, newNumber, source, mark, ...metrics })
+    width = Math.max(width, metrics.columns)
     lastNumber = Math.max(lastNumber, oldNumber ?? 0, newNumber ?? 0)
   }
   return { rows, width, digits: String(lastNumber).length }
 }
 
-export function codeWindow({ source, columns: width }, offset, columns) {
+export function codeWindow({ source, columns: width, checkpoints }, offset, columns) {
   if (offset >= width) return ''
   if (offset === 0 && width <= columns) return source
-  if (ASCII.test(source)) return source.slice(offset, offset + columns)
+  if (!checkpoints) return source.slice(offset, offset + columns)
   const end = offset + columns
-  let column = 0, text = ''
-  for (const { segment } of graphemes.segment(source)) {
+  const [startColumn, startIndex] = checkpoints[checkpointAt(checkpoints, offset)]
+  const afterEnd = checkpoints[checkpointAt(checkpoints, end) + 1]?.[1]
+  let column = startColumn, text = ''
+  for (const { segment } of graphemes.segment(source.slice(startIndex, afterEnd))) {
     const next = column + cells(segment)
     const visible = Math.min(end, next) - Math.max(offset, column)
     if (visible > 0) {
