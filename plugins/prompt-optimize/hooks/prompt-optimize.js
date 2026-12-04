@@ -1,17 +1,11 @@
-// 三档手动任务重构：当前会话模型；仅回填草稿，不自动提交。
+// 用当前会话模型重构草稿，回填后由用户发送。
 const MIN_CHARS = 6
 const MAX_CHARS = 6000
 const MIN_REWRITE_CHARS = 12
 const MAX_REWRITE_CHARS = 2200
-const MAX_TOKENS = 850
+const MAX_TOKENS = 2048
 const SKIP = 'IMPROVE_SKIP'
 const REWRITE_PREFIX = 'REWRITE\n'
-
-const PRESETS = {
-  low: { effort: 'low', timeoutMs: 8500, name: 'low', bandColor: '#a6e3a1' },
-  medium: { effort: 'medium', timeoutMs: 14000, name: 'middle', bandColor: '#f9e2af' },
-  high: { effort: 'high', timeoutMs: 22000, name: 'high', bandColor: '#f38ba8' },
-}
 
 const SYSTEM = [
   '你是任务意图重构器。把口语化、含糊或可能有认知偏差的用户草稿，重写为下游 Agent 能推进的任务，而不是单纯润色或列问题。',
@@ -25,9 +19,14 @@ const SYSTEM = [
   '否则第一行严格输出 REWRITE，从下一行起仅输出完整的优化后任务文本，不要分析说明、代码块、原文副本或多余前缀。',
 ].join('\n')
 
-let activeEffort = null
+const MODES = {
+  high: { name: '提示词优化', bandText: ' \uea86 提示词优化 ', color: '#f38ba8' },
+  ui: { name: 'UI 优化', bandText: ' UI 优化 ', color: '#89dceb' },
+}
+
+let activeMode = null
 let lastApplied = null
-let status = '选择优化强度 · 手动发送'
+let status = '选择优化方式 · 手动发送'
 
 function setStatus($, message, notify = false) {
   status = message
@@ -49,9 +48,9 @@ function parseRewrite(answer, original) {
   return { kind: 'rewrite', text: rewritten }
 }
 
-function describeFailure(reply, timeoutMs) {
+function describeFailure(reply) {
   if (reply.reason === 'aborted') {
-    return '优化已中断或超时（' + (timeoutMs / 1000) + ' 秒）；当前草稿未变'
+    return '优化已中断；当前草稿未变'
   }
   if (reply.reason === 'empty-reply') return '模型没有返回文字；当前草稿未变'
   if (reply.reason === 'api-error') {
@@ -64,15 +63,58 @@ function describeFailure(reply, timeoutMs) {
   return '本次优化未完成；当前草稿未变'
 }
 
-async function optimizeDraft($, effort, notifyProgress) {
-  if (activeEffort) return
-  const preset = PRESETS[effort]
+async function runLookup($, args) {
+  try {
+    return await $.process.run(['node', ...args])
+  } catch (error) {
+    // Claude can start before the interactive shell has loaded nvm.
+    if (!/ENOENT|command not found|executable not found|no such file/i.test(String(error))) throw error
+    const nvmDir = await $.env.get('NVM_DIR') || (await $.env.get('HOME')) + '/.nvm'
+    const directory = nvmDir + '/versions/node'
+    const versions = await $.fs.list(directory).catch(() => [])
+    const latest = versions.filter(entry => entry.kind === 'dir' && /^v\d+\.\d+\.\d+$/.test(entry.name))
+      .sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }))[0]
+    if (!latest) throw error
+    return $.process.run([directory + '/' + latest.name + '/bin/node', ...args])
+  }
+}
 
-  activeEffort = effort
+async function uiSystem($, draft) {
+  const root = $.plugin.root + '/skills/finesse-term'
+  const clauses = draft.split(/[，,。！？!?；;\n]+|另外|还有|顺便/)
+    .map(clause => clause.trim()).filter(Boolean).slice(0, 5)
+  const [skill, result] = await Promise.all([
+    $.fs.read(root + '/SKILL.md'),
+    runLookup($, [
+      root + '/scripts/term.mjs', 'find', '--limit', '2',
+      ...(clauses.length ? clauses : [draft]).flatMap(clause => ['--q', ' ' + clause]),
+    ]),
+  ])
+  if (result.isStdoutTruncated) throw new Error('术语检索输出被截断')
+  if (result.exitCode !== 0) throw new Error('术语检索退出码 ' + result.exitCode + '：' + (result.stderr || result.stdout))
+  const data = JSON.parse(result.stdout)
+  const rows = data.results ?? [data]
+  if (data.ok !== true || !rows.every(row => Array.isArray(row.candidates))) {
+    throw new Error('术语检索输出格式错误')
+  }
+  const candidates = rows.flatMap(row => row.candidates)
+  return [
+    skill,
+    SYSTEM,
+    '本次仅执行 finesse-term 的 say。检索已完成，请用候选词条改写草稿。最终仅回填可交给 Agent 的需求正文，按上面的 REWRITE / IMPROVE_SKIP 协议输出。',
+    JSON.stringify(candidates),
+  ].join('\n\n')
+}
+
+async function optimizeDraft($, mode, notifyProgress) {
+  if (activeMode) return
+  const { name } = MODES[mode]
+
+  activeMode = mode
   try {
     const draft = await $.prompt.read()
     const visibleDraft = draft.text
-    // 不同推理档位之间横向比较：若输入框仍是上次优化结果，则重新使用最初草稿。
+    // 若输入框仍是上次优化结果，两种方式都从同一份原稿开始。
     const original = lastApplied && visibleDraft === lastApplied.optimized
       ? lastApplied.original
       : visibleDraft
@@ -82,22 +124,26 @@ async function optimizeDraft($, effort, notifyProgress) {
       return setStatus($, '草稿需在 ' + MIN_CHARS + '～' + MAX_CHARS + ' 字符之间；当前内容未修改', true)
     }
 
-    setStatus($, effort + '优化中…（最多 ' + (preset.timeoutMs / 1000) + ' 秒）', notifyProgress)
+    setStatus($, name + '中…', notifyProgress)
+    const system = mode === 'ui' ? await uiSystem($, trimmed).catch(error => {
+      $.ui.log('prompt-optimize：finesse-term 加载或检索失败：' + String(error?.message ?? error))
+      return null
+    }) : SYSTEM
+    if (system === null) return setStatus($, 'finesse-term 加载或检索失败，详情见 Mod 日志；当前草稿未变', true)
     const reply = await $.model.complete({
       model: await $.session.model(),
-      system: SYSTEM,
+      system,
       prompt: trimmed,
-      effort: preset.effort,
+      effort: 'high',
       maxTokens: MAX_TOKENS,
-      timeoutMs: preset.timeoutMs,
     })
     if (!reply.isAnswered) {
       $.ui.log('prompt-optimize：model.complete 未回答：' + JSON.stringify({
-        effort,
+        mode,
         reason: reply.reason,
         status: reply.reason === 'api-error' ? reply.status : undefined,
       }))
-      return setStatus($, describeFailure(reply, preset.timeoutMs), true)
+      return setStatus($, describeFailure(reply), true)
     }
 
     const answer = typeof reply.text === 'string' ? reply.text.trim() : ''
@@ -105,7 +151,7 @@ async function optimizeDraft($, effort, notifyProgress) {
     if (result.kind === 'skip') {
       return setStatus($, visibleDraft === original
         ? '原文已足够清晰，未修改'
-        : effort + '档未发现进一步改进，保留当前优化结果', true)
+        : name + '未发现进一步改进，保留当前优化结果', true)
     }
     if (result.kind === 'constraints') {
       return setStatus($, '改写遗漏路径、引用或数字，保留当前草稿', true)
@@ -120,23 +166,23 @@ async function optimizeDraft($, effort, notifyProgress) {
       return setStatus($, '草稿已变化，取消回填以保护新内容', true)
     }
 
-    // 不附加原始描述；原稿只保存在模块内存中，供还原或切换档位重新比较。
+    // 原稿留在内存中，供还原和比较使用。
     const filled = await $.prompt.fill({ text: result.text, mode: 'replace' })
     if (!filled.isFilled) return setStatus($, '输入框暂不可写入，当前草稿未改', true)
 
     lastApplied = { original, optimized: filled.text }
-    setStatus($, effort + '优化完成 · 检查后按 Enter 发送', true)
+    setStatus($, name + '完成 · 检查后按 Enter 发送', true)
   } catch (error) {
     $.ui.log('prompt-optimize：重构异常：' + String(error?.message ?? error))
     setStatus($, '优化异常，当前草稿未改；详情见 Mod 日志', true)
   } finally {
-    activeEffort = null
+    activeMode = null
     $.ui.invalidate('ui.render')
   }
 }
 
 async function restoreDraft($) {
-  if (activeEffort || !lastApplied) return
+  if (activeMode || !lastApplied) return
   const { original, optimized } = lastApplied
   const draft = await $.prompt.read()
   if (draft.text !== optimized) {
@@ -153,14 +199,14 @@ async function restoreDraft($) {
 }
 
 function actions($, notifyProgress) {
-  const options = Object.entries(PRESETS).map(([effort, preset]) => {
-    const busy = activeEffort === effort
+  const options = Object.entries(MODES).map(([mode, { name, bandText, color }]) => {
+    const busy = activeMode === mode
     return {
-      key: 'optimize-' + effort,
-      label: preset.name + (busy ? '优化中…' : '优化草稿'),
-      text: (effort === 'low' ? ' \uea86 优化 ' : ' ') + preset.name + (busy ? '… ' : ' '),
-      color: preset.bandColor,
-      onPress: () => optimizeDraft($, effort, notifyProgress),
+      key: 'optimize-' + mode,
+      label: name + (busy ? '中…' : ''),
+      text: busy ? bandText.trimEnd() + '… ' : bandText,
+      color,
+      onPress: () => optimizeDraft($, mode, notifyProgress),
     }
   })
   if (lastApplied) options.push({
@@ -186,7 +232,7 @@ export function register(on) {
     const previous = await next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
     const buttons = actions($, false).map(({ key, label, onPress }) =>
-      Button({ key, label, onPress, dimColor: !!activeEffort && key !== 'restore-draft' }))
+      Button({ key, label, onPress, dimColor: !!activeMode && key !== 'restore-draft' }))
     return Box({ flexDirection: 'column', children: [
       previous,
       Box({ flexDirection: 'row', columnGap: 2, children: [

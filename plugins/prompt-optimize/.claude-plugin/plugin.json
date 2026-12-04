@@ -1,7 +1,7 @@
 {
   "name": "prompt-optimize",
-  "version": "1.0.2",
-  "description": "在 Claude Code 输入框中按档位优化任务草稿",
+  "version": "1.1.0",
+  "description": "优化 Claude Code 草稿，支持通用改写和 finesse-term 界面需求改写",
   "author": {
     "name": "Nobody-Cares-TXSL"
   }

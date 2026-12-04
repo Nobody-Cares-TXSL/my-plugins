@@ -38,12 +38,13 @@ const mount = ($: any, on: any, surface: 'terminal' | 'desktop' = 'terminal') =>
   return $.ui.mount({ plugin: 'prompt-optimize', surface, component: 'AbovePrompt', props: BAND })
 }
 
-test('三档优化按钮始终可见，未点击不调用模型', async ($, on) => {
+test('两个优化按钮可见，未点击不调用模型', async ($, on) => {
   let calls = 0
   on('model.complete', () => { calls++; return answerWith('IMPROVE_SKIP') })
   const ui = await mount($, on)
-  expect(await ui.find({ key: 'optimize-low' })).toBeDefined()
-  expect(await ui.find({ key: 'optimize-medium' })).toBeDefined()
+  expect(await ui.find({ key: 'optimize-low' })).toBeUndefined()
+  expect(await ui.find({ key: 'optimize-medium' })).toBeUndefined()
+  expect(await ui.find({ key: 'optimize-ui' })).toBeDefined()
   expect(await ui.find({ key: 'optimize-high' })).toBeDefined()
   expect(calls).toBe(0)
   await ui.unmount()
@@ -65,22 +66,24 @@ test('Powerline 控件仍可优化和还原，并通过通知反馈草稿变动'
   on('prompt.change', (_$, e) => ({ text: e.text }))
   on('session.model', sessionModel)
   on('model.complete', (_$, e) => {
-    expect(e.effort).toBe('medium')
+    expect(e.effort).toBe('high')
     return answerWith(rewrite(optimized))
   })
   const ui = await $.ui.mount({ plugin: 'prompt-band', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   const drawing = JSON.stringify(await ui.drawn())
-  expect(drawing).toContain('"backgroundColor":"#a6e3a1"')
-  expect(drawing).toContain('"backgroundColor":"#f9e2af"')
+  expect(drawing).toContain('提示词优化')
+  expect(drawing).toContain('UI 优化')
+  expect(drawing).not.toContain('powerline-optimize-low')
+  expect(drawing).not.toContain('powerline-optimize-medium')
   expect(drawing).toContain('"backgroundColor":"#f38ba8"')
   expect(drawing).toContain('"color":"#11111b"')
-  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-medium' })
+  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-high' })
   expect(draft.text).toBe(optimized)
-  expect(toasts).toContain('medium优化中…（最多 14 秒）')
+  expect(toasts).toContain('提示词优化中…')
   expect(JSON.stringify(await ui.drawn())).toContain('"backgroundColor":"#acb8ec"')
   await ui.press({ plugin: 'prompt-optimize', key: 'powerline-restore-draft' })
   expect(draft.text).toBe('先解释现有页面的数据加载流程，并指出相关入口。')
-  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-medium' })
+  await ui.press({ plugin: 'prompt-optimize', key: 'powerline-optimize-high' })
   const text = optimized + ' 补充测试范围。'
   draft.change(text)
   await $.prompt.change({ text, cursor: text.length, origin: { kind: 'engine' } })
@@ -98,15 +101,15 @@ test('任务重构只回填优化结果，不附加原文且不会发送', async
     expect(e.system.includes('任务意图重构器')).toBe(true)
     expect(e.system.includes('绝不升级为改代码')).toBe(true)
     expect(e.system.includes('技术前提')).toBe(true)
-    expect(e.maxTokens).toBe(850)
+    expect(e.maxTokens).toBe(2048)
     expect((e as any).model).toBe('claude-test')
-    expect((e as any).effort).toBe('low')
-    expect((e as any).timeoutMs).toBe(8500)
+    expect((e as any).effort).toBe('high')
+    expect((e as any).timeoutMs).toBeUndefined()
     return answerWith(rewrite('请先阅读现有项目的架构与关键模块，找出有证据的设计问题、影响范围及替代方案；只分析和提出建议，不要修改代码。请区分已验证事实与待检验假设。'))
   })
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe('请先阅读现有项目的架构与关键模块，找出有证据的设计问题、影响范围及替代方案；只分析和提出建议，不要修改代码。请区分已验证事实与待检验假设。')
   expect(draft.text.includes('原始描述')).toBe(false)
   expect(draft.text.includes(original)).toBe(false)
@@ -117,36 +120,57 @@ test('任务重构只回填优化结果，不附加原文且不会发送', async
 })
 
 
-test('low、medium、high 使用当前会话模型并从最初草稿分别优化', async ($, on) => {
-  const original = '我想重新梳理这个项目的架构，看看现在的设计是否合理'
+test('两种优化复用原稿，PATH 缺少 Node 时 UI 模式用 nvm 查词', async ($, on) => {
+  const original = 'iPhone 上底部按钮被那条黑杠挡住了，弹窗底下还能滑'
   const draft = draftStubs(on, original)
+  const requests: string[] = []
   const outputs = [
-    'low 结果：先梳理模块职责与依赖，指出有证据的架构问题。',
-    'medium 结果：检查模块边界、数据流与变更影响，按证据提出改进建议。',
-    'high 结果：系统评估模块职责、依赖方向、数据流及扩展风险，区分事实与假设并给出优先级建议。',
+    '检查 iPhone 上按钮被底部遮挡和弹窗下页面滚动的问题。',
+    '修复 iPhone 底部按钮的安全区遮挡，并在弹窗打开期间锁定背景页面滚动。',
   ]
-  const requests: any[] = []
+  on('fs.read', (_$, e) => {
+    expect(e.path.endsWith('/skills/finesse-term/SKILL.md')).toBe(true)
+    return { value: '# finesse-term\n按原话对齐术语。' }
+  })
+  on('env.get', (_$, e) => ({ value: e.name === 'NVM_DIR' ? '/fixture/nvm' : undefined }))
+  on('fs.list', (_$, e) => {
+    expect(e.path).toBe('/fixture/nvm/versions/node')
+    return { value: [
+      { name: 'v20.15.0', kind: 'dir', size: 0, mtimeMs: 0, isLink: false },
+      { name: 'v24.14.0', kind: 'dir', size: 0, mtimeMs: 0, isLink: false },
+    ] }
+  })
+  on('process.run', (_$, e) => {
+    if (e.argv[0] === 'node') return { deny: 'ENOENT: node' }
+    expect(e.argv[0]).toBe('/fixture/nvm/versions/node/v24.14.0/bin/node')
+    expect(e.argv[1]?.endsWith('/skills/finesse-term/scripts/term.mjs')).toBe(true)
+    expect(e.argv.slice(2)).toEqual([
+      'find', '--limit', '2', '--q', ' iPhone 上底部按钮被那条黑杠挡住了', '--q', ' 弹窗底下还能滑',
+    ])
+    const stdout = JSON.stringify({ ok: true, results: [
+      { candidates: [{ id: 'safe-area', pairs: [] }] },
+      { candidates: [{ id: 'scroll-lock', pairs: [] }] },
+    ] })
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   on('session.model', sessionModel)
-  on('model.complete', (_$: unknown, e: any) => {
-    requests.push(e)
+  on('model.complete', (_$, e) => {
+    expect(e.prompt).toBe(original)
+    expect(e.maxTokens).toBe(2048)
+    expect(e.timeoutMs).toBeUndefined()
+    requests.push(e.system ?? '')
     return answerWith(rewrite(outputs[requests.length - 1]))
   })
   const ui = await mount($, on)
-
-  await ui.press({ key: 'optimize-low' })
-  expect(draft.text).toBe(outputs[0])
-  await ui.press({ key: 'optimize-medium' })
-  expect(draft.text).toBe(outputs[1])
   await ui.press({ key: 'optimize-high' })
-  expect(draft.text).toBe(outputs[2])
-
-  expect(requests.map((r) => r.model)).toEqual(['claude-test', 'claude-test', 'claude-test'])
-  expect(requests.map((r) => r.effort)).toEqual(['low', 'medium', 'high'])
-  expect(requests.map((r) => r.timeoutMs)).toEqual([8500, 14000, 22000])
-  expect(requests.every((r) => r.prompt === original)).toBe(true)
-  expect(requests.every((r) => r.maxTokens === 850)).toBe(true)
-  expect(draft.text.includes('原始描述')).toBe(false)
-
+  expect(draft.text).toBe(outputs[0])
+  await ui.press({ key: 'optimize-ui' })
+  expect(draft.text).toBe(outputs[1])
+  expect(requests[0]).not.toContain('finesse-term')
+  expect(requests[1]).toContain('# finesse-term\n按原话对齐术语。')
+  expect(requests[1]).toContain('"id":"safe-area"')
+  expect(requests[1]).toContain('"id":"scroll-lock"')
+  expect(requests[1]).toContain('pairs')
   await ui.press({ key: 'restore-draft' })
   expect(draft.text).toBe(original)
   await ui.unmount()
@@ -158,7 +182,7 @@ test('手动还原可以恢复优化前的原始草稿', async ($, on) => {
   on('model.complete', () => answerWith(rewrite('先定位后端接口报错的实际触发条件和调用链，收集日志与可复现步骤，再分析可能根因；目前不要直接改动代码。')))
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   await ui.press({ key: 'restore-draft' })
   expect(draft.text).toBe(original)
   expect(draft.fills).toBe(2)
@@ -171,7 +195,7 @@ test('已有清晰表达不必重构，保持草稿', async ($, on) => {
   on('model.complete', () => answerWith('IMPROVE_SKIP'))
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe(original)
   expect(draft.fills).toBe(0)
   await ui.unmount()
@@ -186,7 +210,7 @@ test('优化期间用户修改草稿，不会被过时结果覆盖', async ($, o
   })
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe(original + '，先不要动任何代码')
   expect(draft.fills).toBe(0)
   await ui.unmount()
@@ -198,7 +222,7 @@ test('无效响应格式不能替换草稿', async ($, on) => {
   on('model.complete', () => answerWith('任务：直接重写整个页面并删除样式'))
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe(original)
   expect(draft.fills).toBe(0)
   await ui.unmount()
@@ -210,7 +234,7 @@ test('丢失 @ 引用、路径或数字的改写会被拒绝', async ($, on) => 
   on('model.complete', () => answerWith(rewrite('请先调查当前接口超时问题，收集日志并分析根因，不修改实现。')))
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe(original)
   expect(draft.fills).toBe(0)
   await ui.unmount()
@@ -222,7 +246,7 @@ test('正确保留 @ 引用和数值的改写可以回填', async ($, on) => {
   on('model.complete', () => answerWith(rewrite('请审查 @src/server.ts 中 timeout=30 的现有行为，先验证超时设置及其影响，不要修改旧接口；给出事实证据与后续建议。')))
   on('session.model', sessionModel)
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe('请审查 @src/server.ts 中 timeout=30 的现有行为，先验证超时设置及其影响，不要修改旧接口；给出事实证据与后续建议。')
   await ui.unmount()
 })
@@ -232,16 +256,17 @@ test('空草稿不调用模型', async ($, on) => {
   let calls = 0
   on('model.complete', () => { calls++; return answerWith('IMPROVE_SKIP') })
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(calls).toBe(0)
   expect(draft.fills).toBe(0)
   await ui.unmount()
 })
 
-test('Desktop 也能显示三档优化按钮', async ($, on) => {
+test('Desktop 也能显示两个优化按钮', async ($, on) => {
   const ui = await mount($, on, 'desktop')
-  expect(await ui.find({ key: 'optimize-low' })).toBeDefined()
-  expect(await ui.find({ key: 'optimize-medium' })).toBeDefined()
+  expect(await ui.find({ key: 'optimize-low' })).toBeUndefined()
+  expect(await ui.find({ key: 'optimize-medium' })).toBeUndefined()
+  expect(await ui.find({ key: 'optimize-ui' })).toBeDefined()
   expect(await ui.find({ key: 'optimize-high' })).toBeDefined()
   await ui.unmount()
 })
@@ -265,14 +290,14 @@ test('API 499 会明确提示客户端取消，输入不变', async ($, on) => {
       usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
   }))
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe(original)
   expect(draft.fills).toBe(0)
   expect((await ui.find({ text: /499/ }))?.text.includes('499')).toBe(true)
   await ui.unmount()
 })
 
-test('超时中断时明确提示，原文不变', async ($, on) => {
+test('宿主中断时明确提示，原文不变', async ($, on) => {
   const original = '我想让你帮我研究一下项目里的异常处理策略'
   const draft = draftStubs(on, original)
   on('session.model', sessionModel)
@@ -281,10 +306,10 @@ test('超时中断时明确提示，原文不变', async ($, on) => {
       usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } },
   }))
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
+  await ui.press({ key: 'optimize-high' })
   expect(draft.text).toBe(original)
   expect(draft.fills).toBe(0)
-  expect((await ui.find({ text: /8.5/ }))?.text.includes('8.5')).toBe(true)
+  expect((await ui.find({ text: /优化已中断/ }))?.text.includes('优化已中断')).toBe(true)
   await ui.unmount()
 })
 
@@ -294,7 +319,7 @@ test('已回填时显示清晰状态提示，仍然不发送', async ($, on) => 
   on('session.model', sessionModel)
   on('model.complete', () => answerWith(rewrite('先梳理现有模块和依赖，分析技术风险的证据与影响范围，再给出按优先级排序的建议；本次只分析不改代码。')))
   const ui = await mount($, on)
-  await ui.press({ key: 'optimize-low' })
-  expect((await ui.find({ text: /low优化完成/ }))?.text.includes('low优化完成')).toBe(true)
+  await ui.press({ key: 'optimize-high' })
+  expect((await ui.find({ text: /提示词优化完成/ }))?.text.includes('提示词优化完成')).toBe(true)
   await ui.unmount()
 })

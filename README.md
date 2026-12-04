@@ -42,7 +42,7 @@ Claude Code 中用 `/master-plugin:push` 调用示例技能，Codex 中用 `$pus
 | `file-diff` | 在终端查看 Git 工作区的行内差异，支持长行横滑 |
 | `html-link` | 将消息里的本地 HTML 路径显示为可点击链接 |
 | `prompt-band` | 在终端输入框上方用 `cc-band-pro` 的 Powerline 样式聚合已安装的草稿优化、子代理派发和文件差异控件 |
-| `prompt-optimize` | 按推理档位改写当前草稿，回填输入框 |
+| `prompt-optimize` | 普通提示词优化和基于 `finesse-term` 的 UI 需求改写，结果回填输入框 |
 | `prompts` | 用 `/prompts [关键词]` 浏览、搜索和填入本地提示词 |
 | `sidebar-clear` | 让未指定背景的插件侧栏沿用终端背景和透明度 |
 

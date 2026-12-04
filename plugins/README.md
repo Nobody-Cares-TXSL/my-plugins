@@ -39,7 +39,7 @@ plugins/
 | `prompt-band.js` | `ui.render{component=AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发、文件差异和提示词库控件 |
 | `file-diff.js` | `session.start`、`command.run`、`ui.render`、`ui.scroll`、`ui.key`、`ui.message` | Terminal | 打开工作区行内差异面板，长行可横滑 |
 | `sidebar-clear.js` | `ui.open` | 支持插件面板的界面 | 为默认背景的插件侧栏补上透明背景 |
-| `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 按推理档位重构当前草稿，只回填、不发送；装了 `prompt-band` 时改用 Powerline 控件 |
+| `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 普通草稿改写与 UI 需求改写；装了 `prompt-band` 时改用 Powerline 控件 |
 | `development-flow.js` | `ui.render{component=AbovePrompt}`、`agent.spawn`、`tool.call`、`turn.complete`、`session.end` | 按钮仅 Terminal、Desktop 的主对话 | 直接派发当前草稿给内置子代理，交回结果并审查实际改动；装了 `prompt-band` 时改用 Powerline 控件 |
 
 这里的运行范围是各模块当前代码中的实际判断，不代表所有 Claude Code surface 都支持相同的界面能力。
@@ -102,28 +102,23 @@ claude --plugin-dir ./plugins
 
 **使用建议**：将配置目录指向专用 Prompt 文件夹。不要直接把包含大量文档的整个知识库当作提示词目录，否则每次打开或刷新都可能产生较多文件读取和内存占用。
 
-## 4. prompt-optimize：三档任务意图重构
+## 4. prompt-optimize：提示词优化与 UI 优化
 
-在 Terminal 或 Desktop 的输入框上方提供三个按钮：`low优化草稿`、`medium优化草稿`、`high优化草稿`。用户选择档位后，模块读取当前草稿，调用当前会话模型重构任务，再将结果替换输入框内容。
+在 Powerline 或独立优化栏提供两个入口。成功时结果回填输入框，按 Enter 手动发送。
 
-**它只修改草稿，不会提交提示词。按 Enter 仍由 Claude Code 正常发送。**
+- **提示词优化**沿用原高档的任务重构指令。
+- **UI 优化**使用随 Mod 安装的完整 [finesse-term](https://github.com/mouse-lin/finesse-term) 技能。它读入技能指令，使用上游脚本按草稿原话本地查词，再由当前模型把 Web 或移动 H5 的口语描述改写成可交给 Agent 的界面需求。查词需要 Node.js 20+，词库和许可证随插件分发。
+
+`/update-all finesse-term` 同步工作区内的技能源码。安装副本由 `prompt-optimize` 的市场发布更新。
 
 ### 模型调用
 
-| 档位 | effort | 请求超时上限 |
-|---|---|---:|
-| low | `low` | 8.5 秒 |
-| medium | `medium` | 14 秒 |
-| high | `high` | 22 秒 |
-
-- 使用 `await $.session.model()` 获取当前会话模型，不强制切换模型。
-- 每次点击只调用一次 `$.model.complete()`，不自动重试，也不自动切换模型。
-- 三档均设置 `maxTokens: 850`。超时是请求上限，不是实际耗时保证。
-- 模型只收到当前草稿和模块的系统指令，不会自动获得当前对话历史或项目文件上下文。
+- 两个入口都使用当前会话模型的 `high` 推理档，`maxTokens` 为 2048，由宿主管理请求生命周期。
+- 模型收到当前草稿和该入口的指令。UI 优化另外提供本地检索到的候选词条。
 
 ### 比较、回填与还原
 
-- 如果输入框仍是上一次优化结果，切换档位时会重新使用最初草稿作为输入，避免在上一版改写上继续改写。
+- 如果输入框仍是上一次优化结果，两种方式都从最初草稿开始，便于比较。
 - 优化成功后，只回填改写结果，不把原文附加到结果末尾。
 - 「还原上次优化」仅在输入框仍保持该次优化结果时恢复原稿。
 - 用户在优化期间修改草稿时，模块会检测到内容变化并放弃回填，避免覆盖新内容。
@@ -225,7 +220,7 @@ claude --plugin-dir ./plugins/prompts
 
 主要自动化测试：
 
-- `plugins/prompt-optimize/tests/prompt-optimize.test.ts`：三档按钮、当前会话模型、effort 与超时配置、跨档位比较、手动还原、输出约束、编辑冲突保护、取消与失败状态、不自动发送，以及 Powerline 样式下的档位按钮。
+- `plugins/prompt-optimize/tests/prompt-optimize.test.ts`：双入口、当前会话模型、UI 技能加载与检索结果注入、原稿复用与还原、输出校验、编辑冲突保护和失败状态。
 - `plugins/html-link/tests/html-link.test.ts`：同名不同路径分别展示与同一文件重复锚点去重、重复渲染复用缓存与会话结束后清理缓存、文件状态缓存容量上限淘汰最久未使用记录。
 - `plugins/development-flow/tests/development-flow.test.ts`：探索派发草稿并注入说明、默认工具集派发 Explore 且只带最近一条回复、无可用搜索工具时不派发、普通原生派发不加插件说明、空草稿与说明缺失时的拒绝、实现派发给 general-purpose、启动确认后关闭重复派发并强制探索只读与按代理 ID 回交、不改写宿主规划提醒。未运行真实子代理模型。
 - `plugins/prompt-band/tests/prompt-band.test.ts` 覆盖分段拼接、按钮点击归属、宽度阈值和独立行回退。
@@ -238,7 +233,7 @@ claude --plugin-dir ./plugins/prompts
 ### 手动验收清单
 
 - **prompts**：检查目录扫描、跳过规则、嵌套导航、跨目录全文搜索、四种填入操作、刷新和非 Terminal/Desktop 的文本降级。
-- **prompt-optimize**：检查三个档位、跨档位比较、还原、编辑冲突保护、失败保留原稿，以及 Enter 不触发优化。
+- **prompt-optimize**：检查普通和 UI 两个入口、UI 术语改写、还原和编辑冲突保护，以及 Enter 正常发送。
 - **html-link**：检查裸路径、行内代码、Markdown 链接目标、代码围栏排除、文件不存在、点击打开，以及与 mdview 的混合消息场景。
 - **development-flow**：在默认工具集下先获得一条主对话回复，再填草稿点「探索」，确认原生任务收到回复和草稿、能执行搜索且草稿保留；再在普通模式用一个小改动验证「实现（可写）」及主对话 diff 审查。中断无改动的实现任务时，只应显示提示。
 - **prompt-band** 检查输入区达到 48 列时的优化、派发分段和达到 64 列时的文件差异分段。缩窄窗口后检查独立按钮，再检查优化状态和还原按钮。
