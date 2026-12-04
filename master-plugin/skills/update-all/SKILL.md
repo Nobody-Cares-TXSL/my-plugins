@@ -1,7 +1,7 @@
 ---
 name: update-all
-description: 一键更新所有已启用 Claude Code 插件、npm/pipx/uv tool 包、agent-reach、notebooklm、npx skills 管理的 agent skills、opencode、omp、pi 并同步 Obsidian 文档；也可传组件名只更新单个组件
-argument-hint: [plugins|opencode|omp|pi|opendesign|agent-reach|notebooklm|skills|npm|pipx|uv|hard]
+description: 全量或单项更新 Claude Code 和 Codex 插件、npm/pipx/uv tool 包、agent-reach、notebooklm、npx skills、opencode、omp、pi 等工具链；全量后同步 Obsidian 文档。传 finesse-term 时同步 prompt-optimize 内嵌技能的上游源码。
+argument-hint: [plugins|opencode|omp|pi|opendesign|agent-reach|notebooklm|skills|finesse-term|npm|pipx|uv|hard]
 allowed-tools: Bash Read Edit Write AskUserQuestion TaskCreate TaskUpdate
 ---
 
@@ -27,6 +27,7 @@ Claude Code 从 `$ARGUMENTS` 读取组件名，Codex 从用户消息读取。第
 | `agent-reach` | `update-agent-reach.sh` | agent-reach CLI + skill |
 | `notebooklm` | `update-notebooklm.sh` | notebooklm CLI + skill |
 | `skills` | `update-agent-skills.sh` | `npx skills` 管理的 `~/.agents/skills` 技能 |
+| `finesse-term` | `update-finesse-term.sh` | 同步 `~/plugins` 源码中的内嵌技能；已安装副本随 `prompt-optimize` 的市场版本更新 |
 | `npm` | `update-npm.sh` | npm 全局包 |
 | `pipx` | `update-pipx.sh` | pipx 安装的 CLI |
 | `uv` | `uv tool upgrade --all` | uv tool 安装的 CLI（harlequin、laya、paper-search-mcp 等） |
@@ -85,6 +86,7 @@ bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/<脚本>"
 - **不做**版本快照、**不做**变更摘要对比、**不做** Obsidian 文档更新
 - 完成后输出：`<组件名> 更新完成。`
 - 若组件为 `plugins`，追加提示：`运行 /reload-plugins 使新版本生效。`
+- 若组件为 `finesse-term`，报告同步后的上游提交和工作区路径。发布这项更新按仓库的 `prompt-optimize` 发版流程执行。
 
 `agent-reach` 和 `notebooklm` 在单组件模式下会连 CLI 一起升（不带 `--skip-pipx`）；全量流程由编排脚本统一处理 pipx 重复升级。
 

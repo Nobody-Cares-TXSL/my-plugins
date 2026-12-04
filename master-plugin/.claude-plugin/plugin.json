@@ -4,7 +4,7 @@
     "name": "Nobody-Cares-TXSL"
   },
   "displayName": "Master Plugin",
-  "version": "3.0.5",
+  "version": "3.0.6",
   "description": "通用技能：智能阅读、代码解释、Git 提交、Word 文档、会话复盘、状态栏同步和工具链维护",
   "keywords": [
     "commands",
