@@ -7,8 +7,12 @@ export const stripAnsi = (text: string): string => text.replace(/\u001b\[[0-9;?]
 
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
-export const oneLine = (text: string): string =>
-  (text.split('\n', 1)[0] ?? '').replace(/\s+/g, ' ').trim()
+export function firstLine(text: string): string {
+  const end = text.indexOf('\n')
+  return end === -1 ? text : text.slice(0, end)
+}
+
+export const oneLine = (text: string): string => firstLine(text).replace(/\s+/g, ' ').trim()
 
 const slashed = (path: string): string => path.replace(/\\/g, '/')
 

@@ -25,7 +25,7 @@ export type Body = Result & { stats?: NonNullable<ReturnType<typeof diffstat>> }
 // Lines of a read or a search shown before the rest folds behind a `show all` control.
 export const DETAIL_LINES = 20
 
-// The engine's `Code` and `Markdown` take at most 10000 characters a block.
+// Keep numbered file previews in small blocks.
 const MAX_BLOCK = 9000
 
 export const MAX_VISIBLE = 30_000

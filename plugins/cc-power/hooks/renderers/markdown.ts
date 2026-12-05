@@ -37,10 +37,10 @@ export function mapOutsideFences(text: string, renderLine: (line: string) => str
 const clean = (cell: string): string =>
   cell.replace(/\*\*|__|`/g, '').replace(/\\\|/g, '|').trim()
 
-export function cellsOf(line: string): string[] {
+function cellsOf(line: string, renderCell?: (cell: string) => string): string[] {
   const inner = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
 
-  return inner.split(/(?<!\\)\|/).map(clean)
+  return inner.split(/(?<!\\)\|/).map(cell => clean(renderCell ? renderCell(cell.trim()) : cell))
 }
 
 const alignOf = (cell: string): Align => {
@@ -57,7 +57,7 @@ const fit = (cells: string[], width: number): string[] =>
   Array.from({ length: width }, (_, i) => cells[i] ?? '')
 
 // Optionally split display formulas out as their own segments.
-export function splitReply(markdown: string, math = false): Segment[] {
+export function splitReply(markdown: string, math = false, renderCell?: (cell: string) => string): Segment[] {
   const lines = markdown.split('\n')
   const segments: Segment[] = []
   let text: string[] = []
@@ -111,7 +111,7 @@ export function splitReply(markdown: string, math = false): Segment[] {
       continue
     }
 
-    const header = line.includes('|') && SEPARATOR.test(next) ? cellsOf(line) : []
+    const header = line.includes('|') && SEPARATOR.test(next) ? cellsOf(line, renderCell) : []
     const columns = header.length > 1 ? cellsOf(next) : []
 
     if (header.length < 2 || columns.length !== header.length) {
@@ -126,7 +126,7 @@ export function splitReply(markdown: string, math = false): Segment[] {
     i += 2
 
     while (i < lines.length && (lines[i] ?? '').includes('|') && (lines[i] ?? '').trim() !== '') {
-      rows.push(fit(cellsOf(lines[i] ?? ''), header.length))
+      rows.push(fit(cellsOf(lines[i] ?? '', renderCell), header.length))
       i++
     }
 
@@ -320,6 +320,15 @@ export function padText(text: string, width: number, align: Align = 'left'): str
   return ' '.repeat(left) + text + ' '.repeat(room - left)
 }
 
+export function tableRules(widths: readonly number[]) {
+  const spans = widths.map(width => '─'.repeat(width + 2))
+  return {
+    top: `┌${spans.join('┬')}┐`,
+    middle: `├${spans.join('┼')}┤`,
+    bottom: `└${spans.join('┴')}┘`,
+  }
+}
+
 const tableText = new WeakMap<Table, string>()
 
 // A table as it is drawn, boxed in monospace, for pasting where markdown does not render.
@@ -327,10 +336,10 @@ export function tableArt(table: Table): string {
   const cached = tableText.get(table)
   if (cached !== undefined) return cached
   const widths = naturalWidths(table)
-  const rule = (left: string, mid: string, right: string) => `${left}${widths.map(width => '─'.repeat(width + 2)).join(mid)}${right}`
+  const { top, middle, bottom } = tableRules(widths)
   const row = (cells: readonly string[]) => `│${widths.map((width, col) => ` ${padCell(cells[col] ?? '', width, table.align[col] ?? 'left')} `).join('│')}│`
 
-  const art = [rule('╭', '┬', '╮'), row(table.header), rule('├', '┼', '┤'), ...table.rows.map(row), rule('╰', '┴', '╯')].join('\n')
+  const art = [top, row(table.header), middle, ...table.rows.map(row), bottom].join('\n')
   tableText.set(table, art)
   return art
 }

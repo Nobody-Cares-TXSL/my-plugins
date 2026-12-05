@@ -6,7 +6,7 @@ import { cached } from './renderers/cache'
 import { commandSegments } from './renderers/command-output'
 import { tableArt } from './renderers/markdown'
 import { SHELLS } from './renderers/shell'
-import { toolRow } from './tool-view'
+import { commandLine, shellCommandOf, toolRow } from './tool-view'
 import { bodyOf } from './renderers/detail'
 import type { Body } from './renderers/detail'
 import { kindOf, isReadOrSearch } from './renderers/tools'
@@ -64,9 +64,14 @@ export const register: Register = on => {
     return result
   })
 
-  on('ui.render', { component: 'ToolUse', surface: 'terminal' }, ($, e, next) => {
+  on('ui.render', { component: 'ToolUse', surface: 'terminal' }, async ($, e, next) => {
     const body = toolBody(e.props, e.props.isRunning)
-    if (body.kind === 'stock' && (body.stockRow || e.props.isExpanded)) return next(e)
+    if (body.kind === 'stock' && (body.stockRow || e.props.isExpanded)) {
+      const command = shellCommandOf(e.props.tool, e.props.input)
+      if (!command) return next(e)
+      const ctx = drawing($, e)
+      return ctx.ui.Box({ flexDirection: 'column', children: [await next(e), commandLine(ctx, command, e.props.tool.toLowerCase())] })
+    }
     return toolRow(drawing($, e), e.props, body, cwd, duration.get(e.props.tool_use_id), e.props.isExpanded)
   })
 

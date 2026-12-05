@@ -3,9 +3,9 @@ import type { ElementTable, EngineInterface, RenderElement } from 'claude-code'
 import { cached } from './renderers/cache'
 import { chartArt } from './renderers/chart-art'
 import { clean, unifiedDiff } from './renderers/detail'
-import { columnWidths, mapOutsideFences, padCell, splitReply, tableArt, wrapLines } from './renderers/markdown'
+import { columnWidths, mapOutsideFences, padText, splitReply, tableArt, tableRules, wrapLines } from './renderers/markdown'
 import type { Table } from './renderers/markdown'
-import { inlineMathLine, mathArt, parseTex } from './renderers/math'
+import { inlineMathCell, inlineMathLine, mathArt, parseTex } from './renderers/math'
 import { mermaidArt } from './renderers/mermaid-art'
 import type { Art, Tone } from './renderers/mermaid-art'
 import { diagramHeader, frontmatterOf } from './renderers/mermaid-lex'
@@ -24,6 +24,8 @@ export type Drawing = {
 
 const CODE_LINES = 24
 const TABLE_ROWS = 14
+const TABLE_EDGE = '#ffffff'
+const TABLE_HEADER_RULE = '#38bdf8'
 const diagrams = new Map<string, Art | null>()
 const formulas = new Map<string, string[]>()
 const tables = new Map<string, Table | null>()
@@ -103,25 +105,56 @@ function sourceBlock(ctx: Drawing, key: string, source: string, language: string
 
 export function tableBlock(ctx: Drawing, key: string, table: Table) {
   const foldKey = key + '-fold'
-  const widths = columnWidths(table, ctx.columns - 4, 3)
-  if (widths.reduce((total, width) => total + width, 0) + 3 * (widths.length - 1) > ctx.columns - 4) return undefined
-  const rule = widths.map(width => '─'.repeat(width)).join('─┼─')
-  const lines = (cells: readonly string[]) => {
+  const framed = table.raw !== undefined
+  const gap = framed ? 3 : 2
+  const budget = ctx.columns - (framed ? 6 : 2)
+  const widths = columnWidths(table, budget, gap)
+  const width = widths.reduce((total, value) => total + value, 0) + gap * (widths.length - 1)
+  if (width > budget) return undefined
+  const { Box, Text } = ctx.ui
+  const edge = (glyph = '│') => Text({ color: TABLE_EDGE, children: [glyph] })
+  const lines = (cells: readonly string[], bold = false) => {
     const columns = widths.map((width, i) => wrapLines(clean(cells[i] ?? ''), Math.max(width, 1)))
-    return Array.from({ length: Math.max(...columns.map(col => col.length)) }, (_, row) =>
-      widths.map((width, col) => padCell(columns[col]?.[row] ?? '', width, table.align[col] ?? 'left')).join(' │ '))
+    return Array.from({ length: Math.max(...columns.map(col => col.length)) }, (_, row) => {
+      const padded = widths.map((width, col) => padText(columns[col]?.[row] ?? '', width, table.align[col]))
+      const children = framed ? [
+        ...padded.flatMap(cell => [edge(), ' ' + cell + ' ']), edge(),
+      ] : [padded.join('  ').trimEnd()]
+      return Text({ bold, children })
+    })
   }
-  const header = lines(table.header)
-  const shown = previewLines(ctx, foldKey, table.rows, TABLE_ROWS).flatMap(lines)
-  const { Text } = ctx.ui
-  const body = [
-    ...header.map(line => Text({ bold: true, children: [line] })),
-    Text({ dimColor: true, children: [rule] }),
-    ...shown.map(line => Text({ wrap: 'truncate-end', children: [line] })),
-  ]
+  const shown = previewLines(ctx, foldKey, table.rows, TABLE_ROWS)
+  let body: RenderElement[]
+  if (framed) {
+    const { top, middle, bottom } = tableRules(widths)
+    const gridRule = edge(middle)
+    const headerRule = Text({ children: [
+      edge(middle.slice(0, 1)),
+      Text({ color: TABLE_HEADER_RULE, children: [middle.slice(1, -1)] }),
+      edge(middle.slice(-1)),
+    ] })
+    body = [
+      edge(top),
+      ...lines(table.header, true),
+      headerRule,
+      ...shown.flatMap((row, index) => [
+        ...(index ? [gridRule] : []),
+        ...lines(row),
+      ]),
+      edge(bottom),
+    ]
+  } else {
+    body = [
+      ...lines(table.header, true),
+      Text({ color: TABLE_HEADER_RULE, children: ['─'.repeat(width)] }),
+      ...shown.flatMap(row => lines(row)),
+    ]
+  }
   const fold = foldButton(ctx, foldKey, table.rows.length - TABLE_ROWS)
-  if (fold) body.push(fold)
-  return card(ctx, key, 'table', table.raw ?? tableArt(table), body)
+  return Box({ alignSelf: 'flex-start', flexDirection: 'column', children: [
+    Box({ flexDirection: 'column', width: width + (framed ? 4 : 0), children: body }),
+    Box({ columnGap: 2, children: [copyButton(ctx, key + '-copy', table.raw ?? tableArt(table), '复制'), ...(fold ? [fold] : [])] }),
+  ] })
 }
 
 function diagram(source: string, columns: number): Art | null {
@@ -149,7 +182,8 @@ export function codeBlock(ctx: Drawing, key: string, source: string, language: s
   const columns = ctx.columns - 4
   const { Text } = ctx.ui
   if (language === 'cc-power-table') {
-    const table = cached(tables, source, () => splitReply(source).find(segment => segment.kind === 'table') ?? null)
+    const table = cached(tables, source, () =>
+      splitReply(source, false, inlineMathCell).find(segment => segment.kind === 'table') ?? null)
     return table ? tableBlock(ctx, key, table) : undefined
   }
   if ((language === 'math' || language === 'cc-power-math') && source.length <= 8_000) {

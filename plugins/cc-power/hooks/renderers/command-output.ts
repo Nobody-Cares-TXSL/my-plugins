@@ -1,7 +1,8 @@
 import { cached } from './cache'
-import { stripAnsi } from './format'
+import { firstLine, stripAnsi } from './format'
 import { splitReply } from './markdown'
 import type { Segment, Table } from './markdown'
+import { inlineMathCell } from './math'
 
 // What a slash command printed, as the segments a reply is drawn from: its own tables and
 // fences, or a run of `key: value` lines (`/cost`, `/status`) as a two-column table. Null
@@ -65,8 +66,11 @@ export function commandSegments(raw: string, command: string): Segment[] | null 
 }
 
 function splitCommand(raw: string, command: string): Segment[] | null {
-  const text = stripAnsi(raw)
-  const split = splitReply(text)
+  const cleaned = stripAnsi(raw)
+  const prefix = command + ': '
+  const hasPairPrefix = command && cleaned.startsWith(prefix) && pairOf(firstLine(cleaned).slice(prefix.length))
+  const text = hasPairPrefix ? cleaned.slice(prefix.length) : cleaned
+  const split = splitReply(text, false, inlineMathCell)
 
   if (split.some(segment => segment.kind !== 'text')) {
     return split

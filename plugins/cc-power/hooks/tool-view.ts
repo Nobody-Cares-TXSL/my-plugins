@@ -4,13 +4,16 @@ import { copyButton, diffBlock, foldButton, previewLines } from './content'
 import type { Drawing } from './content'
 import { chunksOf, clean, DETAIL_LINES, inputFields, MAX_VISIBLE } from './renderers/detail'
 import type { Body } from './renderers/detail'
-import { formatMs } from './renderers/format'
+import { fieldsOf, formatMs } from './renderers/format'
 import { foldLines, linesOf, SHELLS, shellStatus } from './renderers/shell'
 import { kindOf, summarize, toolLabel } from './renderers/tools'
 
 const ICONS = { run: '>', read: '▤', write: '✎', search: '⌕', web: '↗', mcp: '•' }
 const HEAD = 8
 const TAIL = 4
+const COMMAND_PREVIEW = 9_000
+// Claude's Code limit applies to the entire drawing.
+const MAX_DRAWING = 100_000
 
 function textRows(ctx: Drawing, key: string, text: string, color?: string) {
   const { Text } = ctx.ui
@@ -23,15 +26,46 @@ function textRows(ctx: Drawing, key: string, text: string, color?: string) {
   return rows
 }
 
+export function shellCommandOf(tool: string, input: unknown) {
+  if (!SHELLS.has(tool)) return ''
+  const command = fieldsOf(input).command
+  return typeof command === 'string' ? command : ''
+}
+
+export function commandLine(ctx: Drawing, command: string, language: string) {
+  const { Box, Code, Text } = ctx.ui
+  const text = clean(command)
+  const oversized = text.length > MAX_DRAWING
+  const source = oversized ? text.slice(0, COMMAND_PREVIEW) + '\n…' : text
+  return Box({ paddingLeft: 2, children: [
+    Text({ dimColor: true, children: [language === 'powershell' ? 'PS> ' : '$ '] }),
+    Box({ flexGrow: 1, flexDirection: 'column', minWidth: 0, children: [
+      ...(oversized ? [copyButton(ctx, 'shell-command-copy', command, 'Copy full command')] : []),
+      Code({ source, language, wrap: 'wrap' }),
+    ] }),
+  ] })
+}
+
+function sectionRule({ ui: { Box, Text }, columns }: Drawing, label: string) {
+  const stroke = (text: string) => Text({ color: 'inactive', children: [text] })
+  return Box({ height: 1, children: [
+    stroke(`── ${label} `),
+    Box({ width: 0, flexGrow: 1, height: 1, overflow: 'hidden', children: [stroke('─'.repeat(columns))] }),
+  ] })
+}
+
 export function toolRow(ctx: Drawing, call: ToolGroupCall, body: Body, cwd: string, elapsed?: number, expanded = false) {
   const { Box, Button, Text } = ctx.ui
   const { tool, input, isRunning, isErrored, isInterrupted } = call
   const kind = kindOf(tool)
+  const shell = SHELLS.has(tool)
+  const separated = kind === 'web' || kind === 'mcp'
   const key = 'tool-details'
   // Failures open initially, and the user's own click can close them again.
-  const defaultOpen = isErrored || (expanded && !SHELLS.has(tool))
+  const defaultOpen = isErrored || (expanded && !shell)
   const open = ctx.open(key, defaultOpen)
-  const target = clean(summarize(tool, input, cwd))
+  const command = shellCommandOf(tool, input)
+  const target = shell ? '' : clean(summarize(tool, input, cwd))
   const diff = body.stats
   const header = [
     isRunning ? '…' : isErrored ? '✗' : isInterrupted ? '–' : kind === null ? '•' : ICONS[kind],
@@ -45,14 +79,27 @@ export function toolRow(ctx: Drawing, call: ToolGroupCall, body: Body, cwd: stri
     Text({ color: isErrored ? 'error' : undefined, wrap: 'truncate-end', children: [header] }),
   ] })
   const children = [summary]
+  if (command) children.push(commandLine(ctx, command, tool.toLowerCase()))
   if (open) {
-    const args = inputFields(tool, input, cwd).map(field => clean(`${field.label}: ${field.value}`)).join('\n')
-    const details = args ? textRows(ctx, 'tool-args-fold', args) : []
-    if (!SHELLS.has(tool)) details.push(...resultRows(ctx, body))
+    const args = inputFields(tool, input, cwd)
+      .filter(field => !command || field.label !== 'command')
+      .map(field => clean(`${field.label}: ${field.value}`)).join('\n')
+    const details = args ? [
+      ...(separated ? [sectionRule(ctx, '参数')] : []), ...textRows(ctx, 'tool-args-fold', args),
+    ] : []
+    if (!shell) {
+      const rows = resultRows(ctx, body)
+      if (separated && rows.length) details.push(sectionRule(ctx, '结果'))
+      details.push(...rows)
+    }
     if (details.length) children.push(Box({ flexDirection: 'column', paddingLeft: 2, children: details }))
   }
-  if (body.kind === 'shell') children.push(shellRow(ctx, body.result, isErrored))
-  return Box({ flexDirection: 'column', children })
+  if (body.kind === 'shell') children.push(...shellRows(ctx, body.result, isErrored))
+  return Box({
+    flexDirection: 'column',
+    ...(shell ? { borderStyle: 'single', borderColor: 'inactive' } : {}),
+    children,
+  })
 }
 
 function resultRows(ctx: Drawing, body: Body): RenderElement[] {
@@ -84,7 +131,7 @@ function resultRows(ctx: Drawing, body: Body): RenderElement[] {
   }
 }
 
-function shellRow(ctx: Drawing, result: Extract<Body, { kind: 'shell' }>['result'], failed: boolean) {
+function shellRows(ctx: Drawing, result: Extract<Body, { kind: 'shell' }>['result'], failed: boolean) {
   const { Box, Text } = ctx.ui
   const { stdout, stderr } = linesOf(result)
   const status = shellStatus(result, failed)
@@ -96,15 +143,18 @@ function shellRow(ctx: Drawing, result: Extract<Body, { kind: 'shell' }>['result
     return shown.map(line => typeof line !== 'string' ? `… ${line.fold} lines …` : clean(line)).join('\n').slice(0, MAX_VISIBLE)
   }
   const controls = foldButton(ctx, key, hidden > 1 ? hidden : 0)
-  const children = [Text({ color: status.tone === 'ok' ? 'success' : status.tone === 'err' ? 'error' : 'warning',
-    bold: true, children: [status.text] })]
+  const children = stdout.length || stderr.length ? [sectionRule(ctx, '输出')] : []
   if (stdout.length) children.push(Text({ children: [lines(stdout, open)] }))
   if (stderr.length) {
     children.push(Text({ dimColor: true, children: ['stderr'] }))
     children.push(Text({ color: 'error', children: [lines(stderr, open || failed)] }))
   }
-  if (controls) children.push(controls)
   const combined = [result.stdout, result.stderr].filter(Boolean).join('\n')
-  if (combined) children.push(copyButton(ctx, 'shell-copy', combined))
-  return Box({ flexDirection: 'column', borderStyle: 'round', borderColor: 'inactive', children })
+  children.push(Box({ columnGap: 2, children: [
+    Text({ color: status.tone === 'ok' ? 'success' : status.tone === 'err' ? 'error' : 'warning',
+      bold: true, children: [status.text] }),
+    ...(controls ? [controls] : []),
+    ...(combined ? [copyButton(ctx, 'shell-copy', combined)] : []),
+  ] }))
+  return children
 }

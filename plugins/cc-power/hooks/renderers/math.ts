@@ -1118,13 +1118,16 @@ const looksLikeMath = (tex: string): boolean =>
 // Markdown would read a `_` or `*` in the Unicode as emphasis.
 const markdownSafe = (text: string): string => text.replace(/[\\*_`]/g, '\\$&')
 
-// Inline formulas in a prose line turned into Unicode, with code spans left alone.
-export function inlineMathLine(line: string): string {
+// Inline formulas turned into Unicode, with code spans left alone.
+function renderInlineMath(line: string, format: (text: string) => string): string {
   if (!/[$\\]/.test(line)) return line
 
   return line.replace(INLINE, (whole: string, ticks: string | undefined, paren: string | undefined, display: string | undefined, dollar: string | undefined) => {
     const tex = paren ?? display ?? dollar
     if (ticks !== undefined || tex === undefined || (dollar !== undefined && !looksLikeMath(dollar))) return whole
-    return markdownSafe(linear(parseTex(tex)))
+    return format(linear(parseTex(tex)))
   })
 }
+
+export const inlineMathLine = (line: string): string => renderInlineMath(line, markdownSafe)
+export const inlineMathCell = (cell: string): string => renderInlineMath(cell, text => text)

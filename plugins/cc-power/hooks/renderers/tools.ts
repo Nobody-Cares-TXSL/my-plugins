@@ -46,15 +46,12 @@ const textOf = (value: unknown): string => (typeof value === 'string' ? value : 
 const firstString = (fields: ReturnType<typeof fieldsOf>): string =>
   Object.values(fields).map(textOf).find(value => value !== '') ?? ''
 
-// The one thing about a call worth a glance: the command, the file, the pattern.
+// The one thing about a non-shell call worth a glance: the file, pattern or query.
 export function summarize(tool: string, input: unknown, cwd: string): string {
   const fields = fieldsOf(input)
 
   const summary = ((): string => {
     switch (tool) {
-      case 'Bash':
-      case 'PowerShell':
-        return textOf(fields.command)
       case 'Read':
       case 'Edit':
       case 'MultiEdit':

@@ -60,9 +60,10 @@ claude --plugin-dir ./plugins
 
 `cc-power` 是独立的 Claude Code 终端 Mod，可从仓库根目录用 `claude --plugin-dir ./plugins/cc-power` 试用。它沿用终端当前主题、原生权限对话和现有 Powerline。
 
-- 工具行带摘要和耗时，点击箭头查看参数及结果，失败时默认展开。纯读取和搜索的连续调用合并为一行。
-- Shell 显示退出状态，标准输出和标准错误分开。长输出保留前 8 行、后 4 行，提供展开和复制。失败的错误输出默认展示。
-- 代码和 diff 使用 Claude 原生语法高亮与行号，超过 24 行会折叠。复制按钮取原文，diff 也可以只复制新侧。表格按终端列宽对齐，超过 14 行可展开。
+- 工具行带摘要和耗时，点击箭头查看参数及结果，失败时默认展开。Web 和 MCP 的参数、结果各有分隔。纯读取和搜索的连续调用合并为一行。
+- Shell 在同一个框里用 Claude 原生配色显示命令，保留换行和缩进。超过终端绘制上限的命令显示预览，并可复制完整命令。标准输出和标准错误分开，长输出保留前 8 行、后 4 行，提供展开和复制。失败的错误输出默认展示。
+- 代码和 diff 使用 Claude 原生语法高亮与行号，超过 24 行会折叠。复制按钮取原文，diff 也可以只复制新侧。
+- Markdown 表格用青蓝色表头线和白色网格，单元格内的公式转成 Unicode，长内容折行时保持列线对齐。超过 14 条数据可展开。斜杠命令的键值输出用紧凑的双列显示。
 - Mermaid 与显示公式用终端字符绘制，行内公式转成 Unicode。无法绘制的图保留源码。
 
 解析和字符绘制改编自 MIT 许可的 [cc-skin-pro 中的 skins 源码](https://github.com/linxuan-sys/cc-skin-pro/tree/0b0c3ae0f2af5fbf3d2b8802126b1d83bacdcf87/plugins/skins)。版权声明见 [cc-power 的 LICENSE](cc-power/LICENSE) 和随附的 Mermaid 渲染器文件头。
