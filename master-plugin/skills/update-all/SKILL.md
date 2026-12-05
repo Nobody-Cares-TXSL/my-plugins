@@ -1,37 +1,40 @@
 ---
 name: update-all
-description: 全量或单项更新 Claude Code 和 Codex 插件、npm/pipx/uv tool 包、agent-reach、notebooklm、npx skills、opencode、omp、pi 等工具链；全量后同步 Obsidian 文档。传 finesse-term 时同步 prompt-optimize 内嵌技能的上游源码。
-argument-hint: [plugins|opencode|omp|pi|opendesign|agent-reach|notebooklm|skills|finesse-term|npm|pipx|uv|hard]
+description: 全量或单项更新 Claude Code 和 Codex 插件、npm/pipx/uv tool 包、agent-reach、notebooklm、npx skills、opencode、omp、pi 等工具链；全量后同步 Obsidian 文档。传 finesse-term 时同步 prompt-optimize 内嵌技能的上游源码。传 add 加需求时按需求新增一个更新步骤。
+argument-hint: [add <需求>|plugins|opencode|omp|pi|opendesign|agent-reach|notebooklm|skills|finesse-term|npm|pipx|uv|hard]
 allowed-tools: Bash Read Edit Write AskUserQuestion TaskCreate TaskUpdate
 ---
 
 # update-all — 工具链更新
 
-更新本地开发工具链。无参数时全量更新（并发）并同步 Obsidian 文档；传组件名时只更新该组件。
+更新本地开发工具链。无参数时全量更新（并发）并同步 Obsidian 文档；传组件名时只更新该组件；传 `add <需求>` 时按需求新增一个更新步骤。
 
 ## 参数解析
 
-Claude Code 从 `$ARGUMENTS` 读取组件名，Codex 从用户消息读取。第一个词为可选的组件名：
+Claude Code 从 `$ARGUMENTS` 读取组件名，Codex 从用户消息读取。第一个词为可选的组件名或子命令：
 
 - **无参数** → 全量流程
+- **`add`** → 新增子命令，其余内容全是需求文本，见 [references/add-component.md](references/add-component.md)
 - **合法组件名** → 单组件流程（只跑该组件脚本，跳过快照与文档）
 - **未知组件名 / 多余参数** → 输出下方组件清单并终止，不回退全量
 
-| 组件名 | 脚本 | 更新内容 |
-|--------|------|---------|
-| `plugins` | `update-plugins.sh` | 已启用 Claude Code 与 Codex 插件 |
-| `opencode` | `update-opencode.sh` | opencode CLI 二进制 |
-| `omp` | `update-omp.sh` | omp（`@oh-my-pi/pi-coding-agent`，bun 全局，自更新） |
-| `pi` | `update-pi.sh` | pi coding agent（自更新） |
-| `opendesign` | `update-opendesign.sh` | OpenDesign 源码更新 + 生产构建/按需重启 |
-| `agent-reach` | `update-agent-reach.sh` | agent-reach CLI + skill |
-| `notebooklm` | `update-notebooklm.sh` | notebooklm CLI + skill |
-| `skills` | `update-agent-skills.sh` | `npx skills` 管理的 `~/.agents/skills` 技能 |
-| `finesse-term` | `update-finesse-term.sh` | 同步 `~/plugins` 源码中的内嵌技能；已安装副本随 `prompt-optimize` 的市场版本更新 |
-| `npm` | `update-npm.sh` | npm 全局包 |
-| `pipx` | `update-pipx.sh` | pipx 安装的 CLI |
-| `uv` | `uv tool upgrade --all` | uv tool 安装的 CLI（harlequin、laya、paper-search-mcp 等） |
-| `hard` | `check-hard-updates.sh` | 散装二进制（只检查，需手动安装） |
+「资源锁」列决定新组件挂哪条 lane，`add` 会读它；现有行按各自实际约束填写。
+
+| 组件名 | 脚本 | 更新内容 | 资源锁 |
+|--------|------|---------|--------|
+| `plugins` | `update-plugins.sh` | 已启用 Claude Code 与 Codex 插件 | `none` |
+| `opencode` | `update-opencode.sh` | opencode CLI 二进制 | `none` |
+| `omp` | `update-omp.sh` | omp（`@oh-my-pi/pi-coding-agent`，bun 全局，自更新） | `none` |
+| `pi` | `update-pi.sh` | pi coding agent（自更新） | `none` |
+| `opendesign` | `update-opendesign.sh` | OpenDesign 源码更新 + 生产构建/按需重启 | `exclusive` |
+| `agent-reach` | `update-agent-reach.sh` | agent-reach CLI + skill | `pipx-venv` |
+| `notebooklm` | `update-notebooklm.sh` | notebooklm CLI + skill | `pipx-venv` |
+| `skills` | `update-agent-skills.sh` | `npx skills` 管理的 `~/.agents/skills` 技能 | `npm-cache` |
+| `finesse-term` | `update-finesse-term.sh` | 同步 `~/plugins` 源码中的内嵌技能；已安装副本随 `prompt-optimize` 的市场版本更新 | `none` |
+| `npm` | `update-npm.sh` | npm 全局包 | `npm-cache` |
+| `pipx` | `update-pipx.sh` | pipx 安装的 CLI | `pipx-venv` |
+| `uv` | `uv tool upgrade --all` | uv tool 安装的 CLI（harlequin、laya、paper-search-mcp 等） | `none` |
+| `hard` | `check-hard-updates.sh` | 散装二进制（只检查，需手动安装） | `none` |
 
 ## 全量流程（无参数）
 
@@ -94,6 +97,7 @@ bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/<脚本>"
 
 按需查阅，不必预先加载：
 
+- [references/add-component.md](references/add-component.md) — `add` 子命令：判重叠、出计划、写入与验证
 - [references/component-notes.md](references/component-notes.md) — 各组件的已知坑与实测数据
 - [references/environment.md](references/environment.md) — nvm 懒加载、代理、超时表、终端文档边界
 - [references/paths.md](references/paths.md) — 组件的配置路径与源仓库对照表

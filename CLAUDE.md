@@ -44,7 +44,7 @@ codex plugin add master-plugin@my-plugins
 - Mod 测试放在所属插件的 `tests/*.test.ts`，用 `claude plugin test ./plugins/<name>` 执行。技能的 Node/Shell 测试留在 `skills/<name>/scripts/test/`。仓库根的 `tests/run-all.sh` 统一执行。
 - Mod 想接入 Powerline，实现 `ui.render{component=powerlineSegments, plugin=<自己>}` 返回带底色的按钮分段即可；`prompt-band` 负责聚合与绘制分隔符，不参与各 Mod 的按钮内容
 - push skill 依赖约定式提交规范（Conventional Commits），需用户两次确认（commit + push）
-- update-all 的 shell 脚本位于 `master-plugin/skills/update-all/scripts/`，使用 `set -euo pipefail`。**例外**：编排脚本 `update-all.sh` 用 `set -uo pipefail`（不带 `-e`），这样单个 job 失败不会中断整轮，失败由退出码汇总。全量更新走它（三条 lane 并发，退出码 0/1/2），组件细节在 `master-plugin/skills/update-all/references/`
+- update-all 的 shell 脚本位于 `master-plugin/skills/update-all/scripts/`，使用 `set -euo pipefail`。**例外**：编排脚本 `update-all.sh` 用 `set -uo pipefail`（不带 `-e`），这样单个 job 失败不会中断整轮，失败由退出码汇总。全量更新走它（三条 lane 并发，退出码 0/1/2），组件细节在 `master-plugin/skills/update-all/references/`。`/update-all add <需求>` 按需求新增一个更新步骤：先判与现有组件是否重叠，再出计划确认，最后一次性写入并实跑验证，规则见 `references/add-component.md`
 - update-my-plugins 流程：优化技能 → 同步 CLAUDE.md/README.md → 提交前 bump 版本（随本次提交入库）→ push → 更新本地插件
 - sync-statusline 的脚本与 `labels.txt` 位于 `master-plugin/skills/sync-statusline/scripts/`。新增要显示的命令时，在对应分组补 `<命令名><TAB><显示文本>` 映射。
 - 所有需要网络的脚本设置 `http_proxy/https_proxy=http://127.0.0.1:7890`
