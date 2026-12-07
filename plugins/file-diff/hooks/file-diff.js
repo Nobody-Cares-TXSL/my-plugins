@@ -7,6 +7,7 @@ const HEADER_ROWS = 2
 const FOOTER_ROWS = 1
 const DIFF_LABEL_ROWS = 1
 const MIN_DIFF_ROWS = 5
+const CLIENT_VIEW_LIMIT = 48_000
 const FILTERS = [
   ['all', '全部', 'HEAD → 工作区'],
   ['unstaged', '未暂存', '索引 → 工作区'],
@@ -142,7 +143,9 @@ function diffWindow(selection, columns, frame, top) {
     path: selection.file.label, unstaged: filter === 'unstaged',
   }
   // shortcut: oversized windows use the host renderer until Client props accept more.
-  const local = frame.xMax > 0 && JSON.stringify(view).length <= 48_000
+  const local = frame.xMax > 0
+    && view.rows.reduce((chars, row) => chars + (typeof row === 'string' ? row.length : row.source.length), 0) <= CLIENT_VIEW_LIMIT
+    && JSON.stringify(view).length <= CLIENT_VIEW_LIMIT
   return selection.window = { top, view, local }
 }
 

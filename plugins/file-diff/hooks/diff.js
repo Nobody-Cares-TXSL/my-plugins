@@ -3,6 +3,7 @@ const WIDE = /[\u1100-\u115f\u2329\u232a\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\
 const ZERO_WIDTH = /^[\p{Mark}\u200d]+$/u
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 const ASCII = /^[ -~]*$/
+const SIMPLE_WIDE = /^[ -~\u3000\u3400-\u9fff\uff01-\uff60]*$/
 const CHECKPOINT_CELLS = 64
 
 function cells(text) {
@@ -16,6 +17,17 @@ function lineMetrics(source) {
   const checkpoints = [[0, 0]]
   let columns = 0
   let next = CHECKPOINT_CELLS
+  // Plain Han and full-width characters occupy two cells and each is one grapheme.
+  if (SIMPLE_WIDE.test(source)) {
+    for (let index = 0; index < source.length; index++) {
+      if (columns >= next) {
+        checkpoints.push([columns, index])
+        next = columns + CHECKPOINT_CELLS
+      }
+      columns += source.charCodeAt(index) < 0x80 ? 1 : 2
+    }
+    return { columns, checkpoints }
+  }
   for (const { segment, index } of graphemes.segment(source)) {
     if (columns >= next) {
       checkpoints.push([columns, index])

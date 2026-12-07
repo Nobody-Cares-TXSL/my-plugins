@@ -15,6 +15,9 @@ test('行内差异保留增删顺序，横向窗口能到达长行末尾', () =>
   expect(codeWindow(rows[2], width - 3, 3)).toBe(' 尾')
   const [, unicode] = parseDiff('@@ -0,0 +1 @@\n+' + '界'.repeat(70) + 'e\u0301👩‍💻Z').rows
   expect(codeWindow(unicode, 139, 5)).toBe(' e\u0301👩‍💻Z')
+  const [, simple] = parseDiff('@@ -0,0 +1 @@\n+a' + '界'.repeat(70) + '　ＡZ').rows
+  expect(simple.columns).toBe(146)
+  expect(codeWindow(simple, 140, 6)).toBe(' 　ＡZ')
 })
 
 test('Git 状态保留第 5 个未暂存文件、新文件和同时处于两个分组的文件', () => {
