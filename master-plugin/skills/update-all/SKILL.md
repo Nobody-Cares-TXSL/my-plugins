@@ -44,7 +44,7 @@ Claude Code 从 `$ARGUMENTS` 读取组件名，Codex 从用户消息读取。第
 bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/update-all.sh"
 ```
 
-用 `run_in_background: true` 执行——实测全量约 **5 分钟**。转后台不等于失败。
+用 `run_in_background: true` 执行——快网络约 **5 分钟**，慢代理网络下载步骤会拖长，可达 20+ 分钟。转后台不等于失败。
 
 编排脚本内部按三条 lane 并发：pipx 系与各 CLI、npm 系、uv + OpenDesign。**pipx 三步必须串行**（共用同一批 venv），**npm 与 npx skills 必须串行**（共用 npm cache）。脚本会做代理预检、前后快照，并给出固定退出码。
 

@@ -179,6 +179,8 @@ discover() {
     printf '%-14s %-34s %-9s %-6s %-9s %s\n' "$name" "$f" "$ver" "$owner" "$how" "$up"
     [ -n "$extra" ] && printf '%s\n' "$extra"
   done
+  # 循环末行是条件判断，空 extra 时会把 1 泄漏成脚本退出码；只读扫描成功必须返回 0
+  return 0
 }
 
 # 下载后冒烟测试：官方 release 常在新版 glibc 上构建，本机会因 ABI 不兼容而无法运行
@@ -281,11 +283,30 @@ download_url() {
     [ -w "$dir" ] || sudo="sudo "
   fi
 
+  # 官方 release 常把二进制放在顶层目录内（如 strata-1.3.0-x86_64-.../strata）。
+  # 直接 `tar -C $dir $name` 只在成员位于归档根时成立，因此按实际成员路径生成命令。
+  local member="" strip=0
+  if [ -n "$name" ]; then
+    # || true：无匹配成员时 grep 返回 1，pipefail + set -e 会让脚本静默退出
+    case "$fname" in
+      *.tar.gz|*.tgz) member=$(tar -tzf "$dest" 2>/dev/null | grep -E "(^|/)$name$" | head -1 || true) ;;
+      *.tar.xz)       member=$(tar -tJf "$dest" 2>/dev/null | grep -E "(^|/)$name$" | head -1 || true) ;;
+    esac
+    if [ -n "$member" ]; then
+      # tr 而非 grep -o：成员在归档根时无斜杠，grep 返回 1 会被 pipefail 当成失败
+      strip=$(printf '%s' "$member" | tr -cd '/' | wc -c)
+    fi
+  fi
+
   echo "下一步（脚本不安装，请手动执行）："
   case "$fname" in
     *.tar.gz|*.tgz)
       if [ -n "$dir" ]; then
-        echo "  ${sudo}tar -xzf ~/下载/$fname -C $dir $name"
+        if [ "$strip" -gt 0 ]; then
+          echo "  ${sudo}tar -xzf ~/下载/$fname -C $dir --strip-components=$strip $member"
+        else
+          echo "  ${sudo}tar -xzf ~/下载/$fname -C $dir $name"
+        fi
       else
         echo "  解包后按包内结构替换目标二进制，例如："
         echo "    tar -xzf ~/下载/$fname -C /usr/local/bin <二进制名>   # 属主 root 时需 sudo"
@@ -293,7 +314,11 @@ download_url() {
       ;;
     *.tar.xz)
       if [ -n "$dir" ]; then
-        echo "  ${sudo}tar -xJf ~/下载/$fname -C $dir $name"
+        if [ "$strip" -gt 0 ]; then
+          echo "  ${sudo}tar -xJf ~/下载/$fname -C $dir --strip-components=$strip $member"
+        else
+          echo "  ${sudo}tar -xJf ~/下载/$fname -C $dir $name"
+        fi
       else
         echo "    tar -xJf ~/下载/$fname -C /usr/local/bin <二进制名>"
       fi

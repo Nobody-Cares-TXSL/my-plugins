@@ -527,6 +527,60 @@ PY3
 }
 
 
+# ---------- 9b. 嵌套 tar 安装命令 ----------
+
+# 官方 release 常把二进制放在顶层目录内；安装命令必须带 --strip-components，
+# 否则 `tar -C dir <name>` 报"归档中找不到"。
+test_tar_install_command_nested() {
+  local name="嵌套 tar 生成 --strip-components 安装命令"
+  local home="$TMP_ROOT/home7"
+  mkdir -p "$home/serve" "$home/src/nested-1.0" "$home/src2" "$home/bin"
+  # 超过脚本的 1KB 下限，否则会被当成异常下载丢弃；必须用不可压缩数据，
+  # 重复字符压完只剩百来字节，仍会被下限拦下
+  local pad
+  pad=$(head -c 3000 /dev/urandom | base64 -w0)
+  printf '#!/bin/sh\necho 1.0.0\n# %s\n' "$pad" > "$home/src/nested-1.0/nestedbin"
+  printf '#!/bin/sh\necho 1.0.0\n# %s\n' "$pad" > "$home/src2/rootbin"
+  chmod +x "$home/src/nested-1.0/nestedbin" "$home/src2/rootbin"
+  tar -czf "$home/serve/nested.tar.gz" -C "$home/src" nested-1.0/nestedbin
+  tar -czf "$home/serve/root.tar.gz" -C "$home/src2" rootbin
+  local port
+  port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')
+  timeout 20 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$home/serve" >/dev/null 2>&1 &
+  local srv=$!
+  sleep 1
+  local out_nested out_root
+  out_nested=$(HOME="$home" no_proxy="127.0.0.1,localhost" NO_PROXY="127.0.0.1,localhost" \
+    timeout 30 bash "$SCRIPTS_DIR/check-hard-updates.sh" --download "http://127.0.0.1:$port/nested.tar.gz" "$home/bin/nestedbin" 2>&1 || true)
+  out_root=$(HOME="$home" no_proxy="127.0.0.1,localhost" NO_PROXY="127.0.0.1,localhost" \
+    timeout 30 bash "$SCRIPTS_DIR/check-hard-updates.sh" --download "http://127.0.0.1:$port/root.tar.gz" "$home/bin/rootbin" 2>&1 || true)
+  kill "$srv" 2>/dev/null || true
+  wait "$srv" 2>/dev/null || true
+  if echo "$out_nested" | grep -q -- '--strip-components=1 nested-1.0/nestedbin'; then
+    ok "$name"
+  else
+    bad "$name" "输出: $out_nested"
+  fi
+  if echo "$out_root" | grep -q 'tar -xzf ~/下载/root.tar.gz -C .*bin rootbin' \
+     && ! echo "$out_root" | grep -q -- '--strip-components'; then
+    ok "根目录 tar 不添加 --strip-components"
+  else
+    bad "根目录 tar 不添加 --strip-components" "输出: $out_root"
+  fi
+}
+
+# ---------- 9c. 只读扫描退出码 ----------
+
+# 扫描成功必须返回 0；循环末行的条件判断曾把 1 泄漏成退出码。
+test_discover_exit_code() {
+  local name="只读扫描成功返回 0"
+  local home="$TMP_ROOT/home8"
+  mkdir -p "$home"
+  HOME="$home" bash "$SCRIPTS_DIR/check-hard-updates.sh" >/dev/null 2>&1
+  local rc=$?
+  [ "$rc" -eq 0 ] && ok "$name" || bad "$name" "退出码 $rc"
+}
+
 # ---------- 10. --skip-pipx 跳过重复的 pipx 升级 ----------
 
 # 全量流程里 pipx upgrade-all 已覆盖 agent-reach/notebooklm，再升一次是重复网络往返。
@@ -714,6 +768,8 @@ test_npm_shared_mode_only_shared
 test_npm_falls_back_to_wanted
 test_download_verify
 test_download_verify_behavior
+test_tar_install_command_nested
+test_discover_exit_code
 
 echo ""
 echo "$pass passed, $fail failed"

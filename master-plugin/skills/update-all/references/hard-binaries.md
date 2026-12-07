@@ -16,7 +16,7 @@
    ```
    > 表里显示 `-` 的，先 `gh search repos <name>` 定位仓库，**不要猜仓库名**（猜错会得到空结果，白跑一轮）。
    > 用 `gh` 而非 `curl api.github.com`：匿名 API 会 403 限流（实测 `API rate limit exceeded`）。
-3. **让用户选**：用 AskUserQuestion 列出可更新项，用户勾选
+3. **让用户选**：用 AskUserQuestion 列出可更新项，用户勾选（单题最多 4 个选项；超过 4 项时按「自更新 / 手动下载」分组提问）
 4. **下载**：`bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/check-hard-updates.sh" --download <url> <目标路径>`（下载到 `~/下载`，**不安装**；目标路径用于按属主生成准确的安装命令）
 5. **用户手动安装**：脚本给出安装命令，由用户执行（目录不可写时自动带 sudo）
 
