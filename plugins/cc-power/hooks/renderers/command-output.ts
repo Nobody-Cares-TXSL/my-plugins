@@ -70,7 +70,7 @@ function splitCommand(raw: string, command: string): Segment[] | null {
   const prefix = command + ': '
   const hasPairPrefix = command && cleaned.startsWith(prefix) && pairOf(firstLine(cleaned).slice(prefix.length))
   const text = hasPairPrefix ? cleaned.slice(prefix.length) : cleaned
-  const split = splitReply(text, false, inlineMathCell)
+  const split = splitReply(text, { renderCell: inlineMathCell })
 
   if (split.some(segment => segment.kind !== 'text')) {
     return split

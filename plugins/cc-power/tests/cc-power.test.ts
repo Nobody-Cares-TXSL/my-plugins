@@ -80,6 +80,27 @@ test('超过终端绘制上限的 Shell 命令仍可复制完整原文', async (
   await ui.unmount()
 })
 
+test('长 Shell 输出折叠和展开后，复制仍保留原始输出', async ($, on) => {
+  const stdout = ['first', ...Array(20).fill('middle'), 'last'].join('\n')
+  const stderr = '\u001b[31mstandard error\u001b[0m'
+  let copied = ''
+  on('ui.copy', (_, e) => {
+    copied = e.text
+    return { value: { isCopied: true } }
+  })
+  const ui = await $.ui.mount({
+    plugin: 'cc-power', surface: 'terminal', component: 'ToolUse', requestId: 'shell-output', viewport,
+    props: { tool: 'Bash', tool_use_id: 'shell-output', input: { command: 'printf fixture' }, output: { stdout, stderr },
+      isErrored: false, isInterrupted: false, isRunning: false },
+  })
+  expect(JSON.stringify(await ui.drawn())).toContain('… 10 lines …')
+  await ui.press({ key: 'shell-fold' })
+  expect(JSON.stringify(await ui.drawn())).not.toContain('… 10 lines …')
+  await ui.press({ key: 'shell-copy' })
+  expect(copied).toBe(stdout + '\n' + stderr)
+  await ui.unmount()
+})
+
 test('Web 和 MCP 工具的调用参数和结果分区显示', async $ => {
   const tools = [
     { name: 'WebSearch', output: { results: ['Fixture result'] } },

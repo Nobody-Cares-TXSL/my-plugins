@@ -183,7 +183,7 @@ export function codeBlock(ctx: Drawing, key: string, source: string, language: s
   const { Text } = ctx.ui
   if (language === 'cc-power-table') {
     const table = cached(tables, source, () =>
-      splitReply(source, false, inlineMathCell).find(segment => segment.kind === 'table') ?? null)
+      splitReply(source, { renderCell: inlineMathCell }).find(segment => segment.kind === 'table') ?? null)
     return table ? tableBlock(ctx, key, table) : undefined
   }
   if ((language === 'math' || language === 'cc-power-math') && source.length <= 8_000) {
@@ -214,7 +214,7 @@ export function richMarkdown(text: string): string {
 }
 
 function rewriteMarkdown(text: string): string {
-  const segments = splitReply(text, true)
+  const segments = splitReply(text, { math: true, tableRows: false })
   let changed = false
   const blocks = segments.map(segment => {
     switch (segment.kind) {

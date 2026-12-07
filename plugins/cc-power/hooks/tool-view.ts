@@ -140,7 +140,13 @@ function shellRows(ctx: Drawing, result: Extract<Body, { kind: 'shell' }>['resul
   const hidden = Math.max(stdout.length - HEAD - TAIL, failed ? 0 : stderr.length - HEAD - TAIL)
   const lines = (stream: typeof stdout, expand: boolean) => {
     const shown = expand ? stream : foldLines(stream, HEAD, TAIL)
-    return shown.map(line => typeof line !== 'string' ? `… ${line.fold} lines …` : clean(line)).join('\n').slice(0, MAX_VISIBLE)
+    let text = ''
+    for (const [index, line] of shown.entries()) {
+      if (index) text += '\n'
+      text += typeof line === 'string' ? clean(line) : `… ${line.fold} lines …`
+      if (text.length >= MAX_VISIBLE) return text.slice(0, MAX_VISIBLE)
+    }
+    return text
   }
   const controls = foldButton(ctx, key, hidden > 1 ? hidden : 0)
   const children = stdout.length || stderr.length ? [sectionRule(ctx, '输出')] : []
@@ -149,12 +155,15 @@ function shellRows(ctx: Drawing, result: Extract<Body, { kind: 'shell' }>['resul
     children.push(Text({ dimColor: true, children: ['stderr'] }))
     children.push(Text({ color: 'error', children: [lines(stderr, open || failed)] }))
   }
-  const combined = [result.stdout, result.stderr].filter(Boolean).join('\n')
+  const copy = result.stdout || result.stderr ? ctx.ui.Button({
+    key: 'shell-copy', label: 'Copy', plain: true,
+    onPress: () => ctx.copy([result.stdout, result.stderr].filter(Boolean).join('\n')),
+  }) : undefined
   children.push(Box({ columnGap: 2, children: [
     Text({ color: status.tone === 'ok' ? 'success' : status.tone === 'err' ? 'error' : 'warning',
       bold: true, children: [status.text] }),
     ...(controls ? [controls] : []),
-    ...(combined ? [copyButton(ctx, 'shell-copy', combined)] : []),
+    ...(copy ? [copy] : []),
   ] }))
   return children
 }

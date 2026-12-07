@@ -75,10 +75,16 @@ export function shellResultOf(output: unknown, isErrored: boolean): ShellResult 
     : { stdout: '', stderr: text.slice(exit[0].length), interrupted: false, exitCode: Number(exit[1]) }
 }
 
-export const linesOf = (result: ShellResult): { stdout: string[]; stderr: string[] } => ({
-  stdout: streamLines(result.stdout),
-  stderr: streamLines(result.stderr),
-})
+type ShellLines = { stdout: string[]; stderr: string[] }
+const shellLines = new WeakMap<ShellResult, ShellLines>()
+
+export function linesOf(result: ShellResult): ShellLines {
+  const previous = shellLines.get(result)
+  if (previous) return previous
+  const lines = { stdout: streamLines(result.stdout), stderr: streamLines(result.stderr) }
+  shellLines.set(result, lines)
+  return lines
+}
 
 // The first `head` and last `tail` lines with a count of the rest between them. A single
 // hidden line is shown instead: its fold row would take the same room.

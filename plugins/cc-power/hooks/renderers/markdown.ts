@@ -54,19 +54,19 @@ const alignOf = (cell: string): Align => {
 }
 
 const fit = (cells: string[], width: number): string[] =>
-  Array.from({ length: width }, (_, i) => cells[i] ?? '')
+  cells.length === width ? cells : Array.from({ length: width }, (_, i) => cells[i] ?? '')
 
 // Optionally split display formulas out as their own segments.
-export function splitReply(markdown: string, math = false, renderCell?: (cell: string) => string): Segment[] {
+export function splitReply(markdown: string, {
+  math = false, renderCell, tableRows = true,
+}: { math?: boolean; renderCell?: (cell: string) => string; tableRows?: boolean } = {}): Segment[] {
   const lines = markdown.split('\n')
   const segments: Segment[] = []
   let text: string[] = []
 
   const flush = () => {
-    if (text.join('\n').trim() !== '') {
-      segments.push({ kind: 'text', text: text.join('\n') })
-    }
-
+    const joined = text.join('\n')
+    if (joined.trim()) segments.push({ kind: 'text', text: joined })
     text = []
   }
 
@@ -125,8 +125,8 @@ export function splitReply(markdown: string, math = false, renderCell?: (cell: s
     const rows: string[][] = []
     i += 2
 
-    while (i < lines.length && (lines[i] ?? '').includes('|') && (lines[i] ?? '').trim() !== '') {
-      rows.push(fit(cellsOf(lines[i] ?? '', renderCell), header.length))
+    while (i < lines.length && (lines[i] ?? '').includes('|')) {
+      if (tableRows) rows.push(fit(cellsOf(lines[i] ?? '', renderCell), header.length))
       i++
     }
 
@@ -220,7 +220,11 @@ export const charWidth = (char: string): number => {
   return WIDE.some(([from, to]) => code >= from && code <= to) ? 2 : 1
 }
 
-export const widthOf = (text: string): number => [...text].reduce((sum, char) => sum + charWidth(char), 0)
+export function widthOf(text: string): number {
+  let width = 0
+  for (const char of text) width += charWidth(char)
+  return width
+}
 
 // `text` cut to `width` cells, marked with an ellipsis where it lost text.
 export const cutCell = (text: string, width: number): string => {
@@ -245,22 +249,27 @@ export const cutCell = (text: string, width: number): string => {
   return `${kept}…`
 }
 
+const tableWidths = new WeakMap<Table, number[]>()
+
 function naturalWidths(table: Table): number[] {
+  const previous = tableWidths.get(table)
+  if (previous) return previous
   const widths = table.header.map(widthOf)
   for (const row of table.rows) {
     widths.forEach((width, column) => {
       widths[column] = Math.max(width, widthOf(row[column] ?? ''))
     })
   }
+  tableWidths.set(table, widths)
   return widths
 }
 
 // Natural column widths, narrowed from the widest down until the table fits.
 export function columnWidths(table: Table, maxWidth: number, gap: number): number[] {
-  const widths = naturalWidths(table)
+  const widths = [...naturalWidths(table)]
   const budget = maxWidth - gap * (widths.length - 1)
-
-  while (widths.reduce((sum, width) => sum + width, 0) > budget) {
+  const total = widths.reduce((sum, width) => sum + width, 0)
+  for (let excess = total - budget; excess > 0; excess--) {
     const widest = widths.indexOf(Math.max(...widths))
 
     if ((widths[widest] ?? 0) <= 3) {
