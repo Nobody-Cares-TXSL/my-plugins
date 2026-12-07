@@ -1,9 +1,12 @@
 {
   "name": "prompts",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "浏览、搜索和填入本地提示词",
   "author": {
     "name": "Nobody-Cares-TXSL"
+  },
+  "engines": {
+    "claude-code": ">=2.1.337"
   },
   "userConfig": {
     "promptsDirectory": {
