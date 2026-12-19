@@ -9,6 +9,7 @@
 2. **查最新版**：按「上游/查新版」列执行，**并行查**——串行 8 个请求约 9 秒，并行约 3 秒：
    - `owner/repo` → `gh release view --repo <owner/repo> --json tagName -q .tagName`
    - `self: <cmd>` → 直接跑该命令（如 `uv self update --dry-run`、`magpie update check`、`rustup check`），**不要**用 `gh release` 查
+   - `PyPI: <pkg>` → `curl -s https://pypi.org/pypi/<pkg>/json | jq -r .info.version`（uv tool 没有 dry-run，别拿 `uv tool upgrade <名>` 查新版，它会直接升级）
    ```bash
    for r in <owner/repo>...; do
      env gh release view --repo "$r" --json tagName -q .tagName 2>/dev/null | sed "s|^|$r |" &
@@ -24,7 +25,7 @@
 >
 > | 更新方式 | 命令 | 说明 |
 > |---|---|---|
-> | `自更新` | 脚本最后一列给出的命令（`uv self update`、`rustup check` 等） | 走工具自带机制 |
+> | `自更新` | 脚本最后一列给出的命令（`uv self update`、`rustup update` 等） | 走工具自带机制 |
 > | `uv tool` | `uv tool upgrade <名>` | 与 pipx 独立 |
 > | `cargo 更新` | `cargo install <名> --locked` | 来源是 **crates.io**，升级安全 |
 > | `本地源码` | 在该包的源码目录执行 `cargo install --force --path .` | 来源是 **本地 `--path`**，见下方警告 |

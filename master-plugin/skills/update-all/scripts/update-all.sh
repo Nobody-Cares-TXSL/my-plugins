@@ -92,7 +92,8 @@ lane_b() {
 
 # ---------- Lane C：uv + OpenDesign ----------
 lane_c() {
-  run_optional uv timeout 600 uv tool upgrade --all
+  # 不加内层 timeout：laya 依赖 torch/cuda ~2.5GB，600s 会误杀；由外层 JOB_TIMEOUT 兜底
+  run_optional uv uv tool upgrade --all
   run_critical opendesign bash "$SCRIPT_DIR/update-opendesign.sh"
 }
 

@@ -15,6 +15,7 @@
 ## 版本检测命令
 
 - agent-reach 通道数：`env agent-reach doctor 2>&1 | grep -oE '"status": *"[^"]+"' | sort | uniq -c`（默认输出 JSON；`--text` 为人类可读表，无"状态："字段）
+- last30days 通道状态：在 last30days 技能目录执行 `sh scripts/run-python.sh scripts/last30days.py doctor --cached --json`，按 `.sources[*].audit_state` 分组（working / unverified / could-be-on）
 
 ## 文档原则
 

@@ -63,6 +63,10 @@ declare -A UPSTREAM=(
   [rtk]="rtk-ai/rtk"
   [alacritty]="alacritty/alacritty"
   [fzf]="junegunn/fzf"
+  [herdr]="herdrdev/herdr"
+  [resvg]="linebender/resvg"
+  [strata]="lgse/strata"
+  [tree-sitter]="tree-sitter/tree-sitter"
   [uv]="self: uv self update --dry-run"
   [uvx]="self: uv self update --dry-run"
   [magpie]="self: magpie update check"
@@ -140,7 +144,7 @@ discover_uv_tools() {
     local path
     path="$HOME/.local/bin/$tool"
     printf '%-14s %-34s %-9s %-6s %-9s %s\n' \
-      "$tool" "$path" "$ver" "$(id -un)" "uv tool" "self: uv tool upgrade $tool"
+      "$tool" "$path" "$ver" "$(id -un)" "uv tool" "PyPI: $tool"
   done < <(uv tool list 2>/dev/null)
 }
 
