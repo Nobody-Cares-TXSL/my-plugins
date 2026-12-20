@@ -1,0 +1,9 @@
+{
+  "name": "diff-changes",
+  "version": "1.6.0-beta.12",
+  "description": "中文待审批差异面板，支持状态场景、放大与批注返工",
+  "author": {
+    "name": "Nobody-Cares-TXSL"
+  },
+  "types": "./hooks/contract.d.ts"
+}

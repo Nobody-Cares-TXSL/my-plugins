@@ -41,6 +41,11 @@
       "source": "./plugins/prompt-band"
     },
     {
+      "name": "diff-changes",
+      "description": "查看本轮和会话的改动记录，支持页面与组件对比、点选和可选的编辑审批",
+      "source": "./plugins/diff-changes"
+    },
+    {
       "name": "file-diff",
       "description": "在 Claude Code 终端横向滚动查看 Git 工作区差异",
       "source": "./plugins/file-diff"
