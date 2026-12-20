@@ -12,6 +12,11 @@ plugins/
 ├── prompt-band/hooks/
 ├── prompt-optimize/hooks/
 ├── sidebar-clear/hooks/
+├── diff-changes/
+│   ├── hooks/
+│   ├── install.mjs
+│   ├── rust-image/
+│   └── tools/                        # 点选命令与 Node 测试
 ├── file-diff/
 │   ├── hooks/
 │   │   ├── hooks.json
@@ -33,10 +38,11 @@ plugins/
 
 | 模块 | 注册事件 | 运行范围 | 职责 |
 |---|---|---|---|
-| `cc-power.ts` | `tool.call`、`ui.render` | Claude Code 2.1.334+ 终端 | 折叠、展开和复制工具详情、代码、diff 和长输出，按终端宽度排版 Markdown |
+| `cc-power.ts` | `session.start`、`session.end`、`tool.call`、`ui.render` | Claude Code 2.1.334+ 终端 | 折叠、展开和复制工具详情、代码、diff 和长输出，按终端宽度排版 Markdown |
 | `prompts.js` | `session.start`、`command.run{command=prompts}`、`ui.render`、`ui.close` | Terminal、Desktop 显示面板；其他 surface 返回文本 | 搜索、浏览本地 Markdown 提示词并填入输入框 |
 | `html-link.js` | `ui.render{component=AssistantMessage}`、`session.end` | 仅 Terminal 全屏消息视图 | 将存在的本地 HTML 文件路径显示为可点击链接；会话结束时清缓存 |
-| `prompt-band.js` | `ui.render{component=AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发、文件差异和提示词库控件 |
+| `prompt-band.js` | `ui.render{component=AbovePromptList}` | Terminal | 聚合已安装的草稿优化、子代理派发、文件差异、改动记录、组件点选和提示词库控件 |
+| [`diff-changes/hooks/register.js`](diff-changes/README.md) | `session.start`、`command.run`、`prompt.submit`、`turn.start`、`turn.complete`、`tool.call`、`ui.render` | Terminal 面板及会话工具事件 | 记录本轮与会话改动，提供页面和组件对比、点选、逐次审批与轮末验收 |
 | `file-diff.js` | `session.start`、`command.run`、`ui.render`、`ui.scroll`、`ui.key`、`ui.message` | Terminal | 打开工作区行内差异面板，长行可横滑 |
 | `sidebar-clear.js` | `ui.open` | 支持插件面板的界面 | 为默认背景的插件侧栏补上透明背景 |
 | `prompt-optimize.js` | `ui.render{component=AbovePrompt}`、`prompt.edit`、`prompt.change` | Terminal、Desktop | 普通草稿改写与 UI 需求改写；装了 `prompt-band` 时改用 Powerline 控件 |
@@ -50,7 +56,7 @@ plugins/
 claude --plugin-dir ./plugins
 ```
 
-- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔。输入区可用宽度达到 48 列时，已安装的草稿优化、子代理派发和提示词库可加入 Powerline。达到 64 列时，文件差异也可加入。各 Mod 支持独立使用，并通过 `powerlineSegments` 渲染入口提供带底色的按钮分段。布局和分隔符由 `prompt-band` 绘制。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
+- `prompt-band` 使用 `cc-band-pro` 的配色、圆帽和箭头分隔。输入区可用宽度达到 48 列时，已安装的草稿优化、子代理派发和提示词库可加入 Powerline。达到 64 列时，文件差异也可加入。主对话达到 80 列时，`diff-changes` 显示开关和启用时的审批模式；达到 112 列时，启用状态下还显示「点选组件」及有改动时的「改动记录」。低于 80 列时 `diff-changes` 使用独立按钮行；80～111 列可通过斜杠命令点选或查看改动。各 Mod 支持独立使用，并通过 `powerlineSegments` 渲染入口提供带底色的按钮分段。布局和分隔符由 `prompt-band` 绘制。上游代码采用 MIT 许可。[cc-band-pro](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/cc-band-pro)
 - `file-diff` 可通过 Powerline 的 `diff` 按钮或 `/file-diff` 打开。「全部」比较工作区与 `HEAD`，「未暂存」比较索引与工作区，「已暂存」比较 `HEAD` 与索引，「未跟踪」显示新文件。仅「未暂存」用绿色底标出新增行，用红色底标出删除行。每组显示文件数量，列表最多同时显示八项。在列表上滚动鼠标滚轮，或聚焦面板后按 `Shift+↑` / `Shift+↓`，可逐项浏览。面板统一显示行内差异。按住代码区域左右拖动可横滑长行，代码区的滚轮上下浏览差异。横滑时行号和增删标记固定，代码保留语法高亮。按 `r` 刷新，`Esc` 关闭。终端字符宽度处理参考 MIT 许可的 [cc-split-diff-view](https://github.com/neteye-platform/cc-split-diff-view)。
 - `sidebar-clear` 改编自 [上游 sidebar-clear](https://github.com/linxuan-sys/cc-skin-pro/tree/main/plugins/sidebar-clear)，保留 MIT 许可。显式背景、设置面板和变更面板继续使用原背景。已装 `prompts` 时，打开 `/prompts` 可以查看效果。半透明程度由终端自身的不透明度设置决定。
 
@@ -83,7 +89,7 @@ claude --plugin-dir ./plugins
 
 ### 预览与填入
 
-面板选择提示词后，会显示文件开头的 YAML Frontmatter。点击「正文预览」可在滚动区查看正文，底部始终保留填入操作。超过显示上限的正文可直接填入全文。可执行以下操作：
+面板选择提示词后，会显示文件开头的 YAML Frontmatter。点击「正文预览」可在滚动区查看正文，底部始终保留填入操作。预览最多显示正文的前 90,000 个字符，填入仍使用全文。可执行以下操作：
 
 | 操作 | 行为 |
 |---|---|
@@ -99,7 +105,7 @@ claude --plugin-dir ./plugins
 - Terminal 和 Desktop 支持面板。终端全屏和固定搜索栏、操作栏的纵向滚动需要 Claude Code `2.1.337` 或更高版本。
 - 其他 surface（例如 `claude -p`、VS Code 聊天面板）不绘制面板，而是返回提示词列表文本。
 - 面板先打开，再分批读取符合条件的 Markdown 文件。全文搜索会随加载更新，结果每页最多显示 100 条。
-- 文件内容、搜索词、当前目录和选择状态保存在模块级变量中。模块重载会重置这些状态；不会将提示词内容写入插件自己的持久化存储。
+- 文件内容、搜索词、当前目录和选择状态保存在模块级变量中。面板关闭后释放已加载的文件内容，重新打开时重置搜索和选择并重新扫描；模块重载也会重置状态。提示词内容不会写入插件自己的持久化存储。
 
 **使用建议**：将配置目录指向专用 Prompt 文件夹。不要直接把包含大量文档的整个知识库当作提示词目录，否则每次打开或刷新都可能产生较多文件读取和内存占用。
 
@@ -170,7 +176,7 @@ claude --plugin-dir ./plugins
 
 ### 打开方式
 
-- **Linux**：优先读取 `xdg-settings get default-web-browser`，解析默认网页浏览器的 desktop 文件 `Exec=`，并直接向浏览器传入本地 `file://` URL。无法解析时回退到 `xdg-open`，再尝试 `open`。
+- **Linux**：优先读取 `xdg-settings get default-web-browser`，解析默认网页浏览器的 desktop 文件 `Exec=`，并直接向浏览器传入本地 `file://` URL。默认浏览器解析结果缓存 30 秒。无法解析时回退到 `xdg-open`，再尝试 `open`。
 - **Windows**：使用 `cmd /c start` 打开文件。
 - **参数安全**：通过参数数组启动进程，不拼接 shell 命令；每次尝试的超时为 5 秒。
 - **反馈**：打开成功或失败都会显示 toast。
@@ -210,6 +216,9 @@ Git 快照以当前工作树为准。不在 Git 仓库、快照失败、HEAD 或
 # 运行插件内自动化测试
 claude plugin test ./plugins/development-flow
 
+# diff-changes 的 Node 测试（单独执行）
+node --test plugins/diff-changes/tools/*.test.mjs
+
 # 检查插件清单、Mod 注册事件和 API 调用
 claude plugin validate ./plugins/prompts --strict
 
@@ -228,6 +237,7 @@ claude --plugin-dir ./plugins/prompts
 - `plugins/sidebar-clear/tests/sidebar-clear.test.ts` 覆盖第三方插件默认背景、显式背景和宿主内置面板。
 - `plugins/file-diff/tests/file-diff.test.ts` 覆盖行内差异的增删顺序与长行横滑到末尾，以及 Git 状态分组时的未暂存文件、新文件和跨分组文件。
 - `plugins/cc-power/tests/cc-power.test.ts` 覆盖失败详情的展开与关闭、长代码的折叠与复制、表格和公式的识别。
+- `plugins/diff-changes/tools/*.test.mjs` 覆盖视觉历史存储、最新预览队列、原生图片能力检测、审阅配置和轮末验收逻辑。
 
 **prompts 目前没有对应的自动化测试文件。** `html-link` 的真实浏览器启动、点击后的桌面表现与 `mdview` 的跨插件顺序，`file-diff` 的真实横滑与终端宽度差异，以及 `prompt-band` 和 `sidebar-clear` 的实际视觉效果仍需手动验收；`claude plugin validate` 通过不代表这些界面和集成行为已经验证。
 
@@ -237,7 +247,8 @@ claude --plugin-dir ./plugins/prompts
 - **prompt-optimize**：检查普通和 UI 两个入口、UI 术语改写、还原和编辑冲突保护，以及 Enter 正常发送。
 - **html-link**：检查裸路径、行内代码、Markdown 链接目标、代码围栏排除、文件不存在、点击打开，以及与 mdview 的混合消息场景。
 - **development-flow**：在默认工具集下先获得一条主对话回复，再填草稿点「探索」，确认原生任务收到回复和草稿、能执行搜索且草稿保留；再在普通模式用一个小改动验证「实现（可写）」及主对话 diff 审查。中断无改动的实现任务时，只应显示提示。
-- **prompt-band** 检查输入区达到 48 列时的优化、派发分段和达到 64 列时的文件差异分段。缩窄窗口后检查独立按钮，再检查优化状态和还原按钮。
+- **prompt-band** 检查输入区达到 48 列时的优化、派发分段，64 列时的文件差异分段，80 列时的 Diff 开关及模式，以及 112 列时的点选和改动记录。缩窄窗口后检查独立按钮，再检查优化状态和还原按钮。
+- **diff-changes**：在本机已运行的前端中点选组件，确认保存后组件信息进入草稿；检查逐次审批、轮末验收及历史截图对比。实际浏览器和终端图片效果需交互验收。
 - **sidebar-clear**：打开 `/prompts` 面板，确认背景沿用终端；设置面板和变更面板保持原背景。
 
 ## 8. 维护约定

@@ -39,9 +39,10 @@ Claude Code 中用 `/master-plugin:push` 调用示例技能，Codex 中用 `$pus
 | --- | --- |
 | `cc-power` | 展开工具调用和长输出，在终端显示代码、diff、表格、Mermaid 和公式 |
 | `development-flow` | 从当前草稿派发原生子代理，回交报告并审查实际变更 |
+| [`diff-changes`](plugins/diff-changes/README.md) | 查看本轮及会话改动、点选组件、回看视觉差异，并支持逐次审批与轮末验收 |
 | `file-diff` | 在终端查看 Git 工作区的行内差异，支持长行横滑 |
 | `html-link` | 将消息里的本地 HTML 路径显示为可点击链接 |
-| `prompt-band` | 在终端输入框上方用 `cc-band-pro` 的 Powerline 样式聚合已安装的草稿优化、子代理派发和文件差异控件 |
+| `prompt-band` | 在终端输入框上方用 `cc-band-pro` 的 Powerline 样式聚合已安装的草稿优化、子代理派发、文件差异、改动记录、组件点选和提示词库控件 |
 | `prompt-optimize` | 普通提示词优化和基于 `finesse-term` 的 UI 需求改写，结果回填输入框 |
 | `prompts` | 用 `/prompts [关键词]` 浏览、搜索和填入本地提示词 |
 | `sidebar-clear` | 让未指定背景的插件侧栏沿用终端背景和透明度 |
@@ -69,6 +70,7 @@ Claude Code Mod 的配置、行为和测试见 [Mod 说明](plugins/README.md)�
 │   ├── README.md
 │   ├── cc-power/
 │   ├── development-flow/
+│   ├── diff-changes/
 │   ├── file-diff/
 │   ├── html-link/
 │   ├── prompt-band/

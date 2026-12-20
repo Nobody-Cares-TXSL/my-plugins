@@ -22,8 +22,11 @@ claude --plugin-dir ./plugins/prompts
 claude plugin validate .
 claude plugin validate ./plugins/prompts --strict
 
-# 跑全部测试（Mod 测试 + Node 测试 + Shell 测试）
+# 跑仓库已有统一测试入口（Mod 测试 + 技能 Node/Shell 测试）
 bash tests/run-all.sh
+
+# diff-changes 的独立 Node 测试
+node --test plugins/diff-changes/tools/*.test.mjs
 
 # Claude Code 安装/更新一个插件
 claude plugin marketplace add Nobody-Cares-TXSL/my-plugins
@@ -41,7 +44,7 @@ codex plugin add master-plugin@my-plugins
 - 发布前按改动更新受影响插件的 `version`。常规修复升补丁版，包拆分等不兼容变更可升主版本。双端插件同步更新两份清单；新插件从 `1.0.0` 开始。
 - 通用技能放在 `master-plugin/skills/<name>/SKILL.md`。Claude Code Mods 放在 `plugins/<name>/`，入口在各自的 `hooks/hooks.json`。
 - SKILL.md frontmatter 遵循 [Agent Skills 规范](https://agentskills.io/specification)：`name` 必填，只允许 `[a-z0-9-]` 且必须与目录名一致；`description` 必填；`allowed-tools` 用空格分隔字符串（不是 YAML 数组）；`compatibility` 声明环境依赖。`argument-hint` 是 Claude 专有扩展，Codex 会忽略，保留无妨
-- Mod 测试放在所属插件的 `tests/*.test.ts`，用 `claude plugin test ./plugins/<name>` 执行。技能的 Node/Shell 测试留在 `skills/<name>/scripts/test/`。仓库根的 `tests/run-all.sh` 统一执行。
+- Mod 测试放在所属插件的 `tests/*.test.ts`，用 `claude plugin test ./plugins/<name>` 执行。技能的 Node/Shell 测试留在 `skills/<name>/scripts/test/`。仓库根的 `tests/run-all.sh` 执行上述测试。`diff-changes` 的独立 Node 测试位于该插件的 `tools/*.test.mjs`，按上面的命令单独执行。
 - Mod 想接入 Powerline，实现 `ui.render{component=powerlineSegments, plugin=<自己>}` 返回带底色的按钮分段即可；`prompt-band` 负责聚合与绘制分隔符，不参与各 Mod 的按钮内容
 - push skill 依赖约定式提交规范（Conventional Commits），需用户两次确认（commit + push）
 - update-all 的 shell 脚本位于 `master-plugin/skills/update-all/scripts/`，使用 `set -euo pipefail`。**例外**：编排脚本 `update-all.sh` 用 `set -uo pipefail`（不带 `-e`），这样单个 job 失败不会中断整轮，失败由退出码汇总。全量更新走它（三条 lane 并发，退出码 0/1/2），组件细节在 `master-plugin/skills/update-all/references/`。`/update-all add <需求>` 按需求新增一个更新步骤：先判与现有组件是否重叠，再出计划确认，最后一次性写入并实跑验证，规则见 `references/add-component.md`
