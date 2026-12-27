@@ -48,8 +48,9 @@ version_output() {
   timeout 5 "$1" --version 2>&1 | head -1
 }
 
+# 匹配整段输出而非首行：yazi 首行只有 "Yazi"，版本在第二行
 probe_version() {
-  version_output "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || echo "?"
+  timeout 5 "$1" --version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || echo "?"
 }
 
 # 已知散装工具的上游：owner/repo 走 gh release；self: <cmd> 走工具自带检查。
