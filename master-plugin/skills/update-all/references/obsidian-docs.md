@@ -16,7 +16,7 @@
 
 - agent-reach 版本号：`agent-reach doctor` 输出 JSON 的 `.result.version`（不支持 `--version`，会报 BAD_INPUT）
 - agent-reach 通道数：`env agent-reach doctor 2>&1 | grep -oE '"status": *"[^"]+"' | sort | uniq -c`（默认输出 JSON；`--text` 为人类可读表，无"状态："字段）
-- last30days 通道状态：在 last30days 技能目录执行 `sh scripts/run-python.sh scripts/last30days.py doctor --cached --json`，按 `.sources[*].audit_state` 分组（working / unverified / could-be-on / not-working；输出开头可能带空行，解析前先取首个 `{`）
+- last30days 通道状态：在 last30days 技能目录执行 `sh scripts/run-python.sh scripts/last30days.py doctor --cached --json`，按 `.sources[*].audit_state` 分组（working / unverified / could-be-on / not-working；输出开头可能带空行，解析前先取首个 `{`）。技能目录在插件缓存下，用 `ls -d ~/.claude/plugins/cache/last30days-skill/last30days/*/skills/last30days | sort -V | tail -1` 定位
 
 ## 文档原则
 

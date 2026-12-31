@@ -67,6 +67,7 @@ declare -A UPSTREAM=(
   [herdr]="herdrdev/herdr"
   [resvg]="linebender/resvg"
   [strata]="lgse/strata"
+  [treg]="superdesigndev/treg"
   [tree-sitter]="tree-sitter/tree-sitter"
   [uv]="self: uv self update --dry-run"
   [uvx]="self: uv self update --dry-run"
@@ -246,7 +247,7 @@ download_url() {
   # -f 必不可少：GitHub 对不存在的 release 资产返回 404 页面而不是错误码，
   # 不加 -f 会把 "Not Found" 这几个字节当二进制存下来，还打印"完成"，
   # 照此安装会把目标程序替换成 9 字节的文本文件。
-  if ! timeout 600 curl -fL --progress-bar -o "$tmp" "$url"; then
+  if ! timeout 600 curl -fsSL -o "$tmp" "$url"; then
     echo "下载失败：$url" >&2
     echo "常见原因：资产名与版本不匹配（如该版本只发 musl 未发 gnu）。" >&2
     echo "先查实际资产名：" >&2

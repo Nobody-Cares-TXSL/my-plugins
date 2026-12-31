@@ -6,14 +6,14 @@
 这些软件只能手动换二进制（如 fd、lazygit、yazi、starship、rtk、anki、px0）。流程：
 
 1. **发现**：`bash "${CLAUDE_SKILL_DIR:-/实际路径/update-all}/scripts/check-hard-updates.sh"`（只读，列出候选 + 当前版本 + 属主 + 更新方式 + **上游/查新版**）
-2. **查最新版**：按「上游/查新版」列执行，**并行查**——串行 8 个请求约 9 秒，并行约 3 秒：
+2. **查最新版**：按「上游/查新版」列执行，**逐个串行查**（并发会触发 GitHub 限流、结果静默丢失——实测 11 个仓库并行只回 1 个；串行 8 个请求约 9 秒）：
    - `owner/repo` → `gh release view --repo <owner/repo> --json tagName -q .tagName`
    - `self: <cmd>` → 直接跑该命令（如 `uv self update --dry-run`、`magpie update check`、`rustup check`），**不要**用 `gh release` 查
    - `PyPI: <pkg>` → `curl -s https://pypi.org/pypi/<pkg>/json | jq -r .info.version`（uv tool 没有 dry-run，别拿 `uv tool upgrade <名>` 查新版，它会直接升级）
    ```bash
    for r in <owner/repo>...; do
-     env gh release view --repo "$r" --json tagName -q .tagName 2>/dev/null | sed "s|^|$r |" &
-   done; wait
+     v=$(env gh release view --repo "$r" --json tagName -q .tagName 2>&1) && echo "$r $v" || echo "$r ERR"
+   done
    ```
    > 表里显示 `-` 的，先 `gh search repos <name>` 定位仓库，**不要猜仓库名**（猜错会得到空结果，白跑一轮）。
    > 用 `gh` 而非 `curl api.github.com`：匿名 API 会 403 限流（实测 `API rate limit exceeded`）。
