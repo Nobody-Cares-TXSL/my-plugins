@@ -16,7 +16,7 @@ const clean = s => String(s).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u
 
   const featureState={plugin:'diff-changes',key:'featureSwitch'}
   const reviewState={plugin:'diff-changes',key:'reviewModes'}
-  let featureEnabled=true, switchPending=false, reviewMode='edit'
+  let featureEnabled=false, switchPending=false, reviewMode='edit'
   let roundBinding=null, roundInit=null, baselineJob=null, readyProof=null, editSerial=0, unsafeRound=false, popupRound='', roundWriterCount=0
   const roundUI=()=>featureEnabled&&reviewMode==='round'
   const reviewLabel=()=>reviewMode==='round'?'轮末验收':'逐次审批'
@@ -166,7 +166,7 @@ export function register(on) {
   on('session.start', async ($,e,next) => {
     previewQueue.clear();viewMemo.clear();version++;epoch++; called=0; data=fresh(); detail=null; selected=null; warn=''; active=false; round=opaque(); offset=0;ui={enabled:false,rows:[]};uiBefore=null;uiTouched=false;element=null;uiDetail=null;uiRevision++;component=false
     historyPage=null;historyList=[];historyError=''
-    try{featureEnabled=(await $.state.get(featureState)).value?.[await $.session.id()]!==false}catch{featureEnabled=true}
+    try{featureEnabled=(await $.state.get(featureState)).value?.[await $.session.id()]===true}catch{featureEnabled=false}
     await $.command.register({name:'diff-toggle',description:'开启或关闭本会话的 Diff Changes 和写入前审批'})
     try{reviewMode=(await $.state.get(reviewState)).value?.[await $.session.id()]==='round'?'round':'edit'}catch{reviewMode='edit'}
     await $.tool.register({name:'diff_ready',isDeferred:false,description:'轮末验收模式专用。选中组件修改结束后调用，提供来自用户要求的 1–6 项可实际核对的断言。仅验收浏览器状态，不写文件。必须在最后一次改动和终端操作之后调用；失败则修复后重试，不要编造已验收。',inputSchema:{type:'object',properties:{checks:{type:'array',minItems:1,maxItems:6,items:{type:'object',properties:{selector:{type:'string',description:'相对于所选完整组件的 CSS 选择器，省略表示组件根节点'},state:{enum:['default','hover']},kind:{enum:['text','css','attribute','enabled','disabled']},name:{type:'string',description:'CSS 属性或 HTML 属性名'},op:{enum:['equals','contains']},expected:{type:'string'}},required:['kind','expected'],additionalProperties:false}}},required:['checks'],additionalProperties:false}})

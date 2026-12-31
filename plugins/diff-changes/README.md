@@ -12,7 +12,7 @@ claude --plugin-dir ./plugins/diff-changes --plugin-dir ./plugins/prompt-band
 
 保存点选后自动将组件名称、页面地址、CSS 选择器和规则文件路径追加到 Claude 输入框草稿，等待用户补充需求并发送。输入框暂不可写时会给出提示。
 
-Powerline 的「Diff:开 / Diff:关」是本会话的总开关，也可运行 `/diff-toggle`。默认开启并使用逐次审批模式，Edit / Write 先弹出待审批差异。轮末验收模式按 Claude 自身权限写入后进行验收。记录已落盘的改动和组件点选也随总开关启用。关闭不清空既有历史，只停止预览、采集和点选，并保留 Claude 本身的权限与自动模式规则。
+Powerline 的「Diff:开 / Diff:关」是本会话的总开关，也可运行 `/diff-toggle`。默认关闭；开启后使用逐次审批模式，Edit / Write 先弹出待审批差异。轮末验收模式按 Claude 自身权限写入后进行验收。记录已落盘的改动和组件点选也随总开关启用。关闭不清空既有历史，只停止预览、采集和点选，并保留 Claude 本身的权限与自动模式规则。
 
 ## 运行依赖与配置
 
